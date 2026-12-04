@@ -1,0 +1,6 @@
+Source : SocioPatterns, jeu de données "High school contact and friendship networks"
+Page : https://sociopatterns.org/datasets/high-school-contact-and-friendship-networks/
+Fichiers : HighSchool2013_proximity_net.csv.gz (contacts), fichier de métadonnées (classes)
+Date de téléchargement : 04.12.2026
+Référence : Mastrandrea, R., Fournet, J., Barrat, A. (2015). Contact patterns in a high school: a comparison between data collected using wearable sensors, contact diaries and friendship surveys. PLoS ONE, 10(9), e0136497.
+Licence : Creative Commons Attribution-NonCommercial-ShareAlike (citation obligatoire)
