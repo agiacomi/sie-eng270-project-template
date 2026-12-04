@@ -1,0 +1,7 @@
+bin/*
+!bin/.gitkeep  #fichier gardées
+results/*
+!results/.gitkeep #fichier gardées
+__pycache__/
+*.exe
+*.o
