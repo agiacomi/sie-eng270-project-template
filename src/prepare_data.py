@@ -1,5 +1,5 @@
-# Préparation des données pour le programme sir.c
-# Sortie : 4 fichiers (eleves.txt, classes.txt, contacts_temporels.txt, contacts_cumules.txt)
+"""Préparation des données pour le programme sir.c
+Sortie : 4 fichiers (eleves.txt, classes.txt, contacts_temporels.txt, contacts_cumules.txt)"""
 
 import pandas as pd
 import os

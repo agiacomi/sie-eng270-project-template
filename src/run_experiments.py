@@ -2,11 +2,10 @@
 
 Pour chaque maladie, chaque réseau (cumulé, temporel), chaque stratégie de
 vaccination et chaque fraction de vaccinés, on appelle le programme C
-bin/sir (ou bin/sir.exe sous Windows) et on lit les lignes qu'il affiche.
+bin/sir (ou bin/sir.exe sous Windows) 
 
-Usage :
-    python src/run_experiments.py            # expériences complètes
-    python src/run_experiments.py --rapide   # test rapide (peu de simulations)
+python src/run_experiments.py            # expériences complètes
+python src/run_experiments.py --rapide   # test rapide (peu de simulations)
 """
 import argparse
 import csv
@@ -16,8 +15,8 @@ import subprocess
 import sys
 import time
 
-# Les trois maladies : même durée d'infection (4 jours), beta différent.
-# R0 mesuré avec "bin/sir --r0 2000" (voir docs/validation.md).
+# Les trois maladies : même durée d'infection (4 jours), beta différent
+# calibration de beta à partir de R0 (test de plusieurs beta pour avoir le R0 voulu) avec "bin/sir --r0 2000" cf: docs/validation.md
 MALADIES = {
     "faible": 0.0019,    # R0 ~ 1.36
     "moyenne": 0.0023,   # R0 ~ 1.51 (maladie de référence)
@@ -31,17 +30,17 @@ COLONNES = ["maladie", "beta", "reseau", "strategie", "fraction",
             "part_moyenne", "pic_moyen", "n_epidemies", "repetitions",
             "part_si_epidemie"]
 
+#les fonctions
 
+#Cherche le programme C déjà compilé
 def trouver_programme():
-    """Cherche le programme C compilé."""
-    for nom in ("bin/sir", "bin/sir.exe"):
+    for nom in ("bin/sir", "bin/sir.exe"): #sous Linux bin/sir et sous Windows bin/sir.exe
         if os.path.exists(nom):
             return nom
     sys.exit("Erreur : programme C introuvable. Compiler d'abord : make")
 
-
+#Lance une série de simulations et renvoie les valeurs lues
 def lancer(programme, beta, reseau, strategie, fraction, repetitions, graine):
-    """Lance une série de simulations et renvoie les valeurs lues."""
     commande = [programme, "--beta", str(beta), "--reseau", reseau,
                 "--strategie", strategie, "--fraction", str(fraction),
                 "--repetitions", str(repetitions), "--graine", str(graine)]
@@ -56,16 +55,18 @@ def lancer(programme, beta, reseau, strategie, fraction, repetitions, graine):
     return (float(m1.group(1)), float(m1.group(2)), int(m2.group(1)),
             int(m2.group(2)), part_si_epidemie)
 
-
+# Code principal
 def main():
+    # Options de la commande
     parseur = argparse.ArgumentParser()
     parseur.add_argument("--rapide", action="store_true",
                          help="test rapide : 100 simulations, 3 fractions")
     parseur.add_argument("--repetitions", type=int, default=1000)
     parseur.add_argument("--graine", type=int, default=1)
     parseur.add_argument("--sortie", default="results/experiments.csv")
-    args = parseur.parse_args()
 
+    args = parseur.parse_args()
+    # Lance le rapide si spécifié dans la commande
     repetitions = args.repetitions
     fractions = FRACTIONS
     if args.rapide:
@@ -75,6 +76,7 @@ def main():
     programme = trouver_programme()
     os.makedirs(os.path.dirname(args.sortie), exist_ok=True)
 
+    # Liste de toutes les simulations à lancer
     # La fraction 0 (sans vaccin) ne dépend pas de la stratégie.
     lignes = []
     for maladie, beta in MALADIES.items():
@@ -83,17 +85,19 @@ def main():
             for strategie in STRATEGIES:
                 for fraction in fractions:
                     lignes.append((maladie, beta, reseau, strategie, fraction))
-
+    # On lance les simulations et on écrit son résultat ds le fichier CSV
     debut = time.time()
     with open(args.sortie, "w", newline="") as f:
         ecrivain = csv.writer(f)
         ecrivain.writerow(COLONNES)
+
         for i, (maladie, beta, reseau, strategie, fraction) in enumerate(lignes):
             part, pic, n_epi, n_rep, part_epi = lancer(
                 programme, beta, reseau, strategie, fraction, repetitions,
                 args.graine)
             ecrivain.writerow([maladie, beta, reseau, strategie, fraction,
-                               part, pic, n_epi, n_rep, part_epi])
+            part, pic, n_epi, n_rep, part_epi])
+
             f.flush()
             print("[%d/%d] %s | %s | %s | fraction %.2f -> part finale %.3f"
                   % (i + 1, len(lignes), maladie, reseau, strategie, fraction,

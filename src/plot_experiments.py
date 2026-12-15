@@ -1,10 +1,9 @@
-"""Figures du rapport, à partir de results/experiments.csv.
+"""Figures des résultats : comparaison des stratégies de vaccination entre réseau cumulé et temporel.
 
-Produit dans results/ :
-  fig_strategies.png   part finale d'infectés selon la fraction vaccinée
-                       (une colonne par réseau, une ligne par maladie)
-  fig_difference.png   différence temporel - cumulé
-  fig_epidemies.png    nombre de simulations où l'épidémie démarre (maladie moyenne)
+Lit results/experiments.csv (produit par run_experiments.py) et enregistre dans results/ :
+fig_strategies.png : part finale d'infectés selon la fraction vaccinée(une colonne par réseau, une ligne par maladie)
+fig_difference.png : différence temporel - cumulé
+fig_epidemies.png : part des simulations où l'épidémie démarre (maladie moyenne)
 """
 import sys
 
