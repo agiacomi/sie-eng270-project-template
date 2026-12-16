@@ -569,6 +569,7 @@ int main(int argc, char *argv[]) {
     double periode_s = temps_contacts[n_contacts_temporels - 1] + 20.0;
     /*Totaux pour calculer les moyennes*/
     double somme_part = 0.0;
+    double somme_part_carre = 0.0;   /* pour l'écart-type */
     double somme_pic = 0.0;
     int n_epidemies = 0;
     double somme_part_epidemies = 0.0;
@@ -591,6 +592,7 @@ int main(int argc, char *argv[]) {
         /*On met à jour les totaux*/
         fprintf(resume, "%d,%.5f,%d\n", r, part_finale, pic);
         somme_part = somme_part + part_finale;
+        somme_part_carre = somme_part_carre + part_finale * part_finale;
         somme_pic = somme_pic + pic;
         if (part_finale >= SEUIL_EPIDEMIE) {
             n_epidemies++;
@@ -607,6 +609,23 @@ int main(int argc, char *argv[]) {
            "3 connaissances) | fraction = %g\n", strategie, fraction);
     printf("Moyenne sur %d simulation(s) : part finale = %.3f | pic = %.1f\n",
            repetitions, somme_part / repetitions, somme_pic / repetitions);
+
+    /* Ecart-type de la part finale entre les simulations et erreur standard de la
+       moyenne = écart-type / racine(nombre de simulations) : elle mesure l'incertitude
+       de la moyenne due au hasard
+    Avec une seule simulation, on met 0. */
+    double moyenne = somme_part / repetitions;
+    double variance = 0.0;
+    if (repetitions > 1) {
+        variance = (somme_part_carre - repetitions * moyenne * moyenne) / (repetitions - 1);
+    }
+    if (variance < 0.0) {
+        variance = 0.0;   /* petite erreur d'arrondi possible */
+    }
+    double ecart_type = sqrt(variance);
+    printf("Ecart-type de la part finale : %.4f | erreur standard de la moyenne : %.5f\n",
+           ecart_type, ecart_type / sqrt((double)repetitions)); 
+
     /*Moyenne sur les épidémie qui ont démarré*/
     if (n_epidemies > 0) {
         printf("Epidemies (>= %.0f%% infectes) : %d sur %d | part moyenne "

@@ -90,13 +90,9 @@ OK
 
 
 
-
-
-
-
 Test vaccination SIR réseau cumulé et temporel
 
-Test 1 : le cumulé n'a pas changer après avoir ajouté la vaccination et le temporel
+Test 1 : le cumulé est cohérent après avoir ajouté la vaccination et le temporel
 Commande : .\bin\sir.exe --beta 0.0023 --repetitions 1000 --strategie aucune
 Résultat : Moyenne sur 1000 simulation(s) : part finale = 0.099 | pic = 9.0
 Epidemies (>= 5% infectes) : 375 sur 1000 | part moyenne quand l'epidemie demarre = 0.251
@@ -118,3 +114,24 @@ Commande : .\bin\sir.exe --beta 0.0023 --repetitions 200 --strategie hasard --fr
 Résultat : Moyenne sur 200 simulation(s) : part finale = 0.004 | pic = 1.1
 Epidemies (>= 5% infectes) : 0 sur 200
 OK
+
+
+Test 5 : Vérification de l'écart entre cumulé et temporel (réel ou bruit), 10 000 simulations
+
+Commande : .\bin\sir.exe --beta 0.003 --repetitions 10000 --reseau cumule
+Résultat : Moyenne sur 10000 simulation(s) : part finale = 0.222 | pic = 17.2
+Epidemies (>= 5% infectes) : 4985 sur 10000 | part moyenne quand l'epidemie demarre = 0.439
+
+Commande .\bin\sir.exe --beta 0.003 --repetitions 10000 --reseau temporel
+Résultat : Moyenne sur 10000 simulation(s) : part finale = 0.197 | pic = 15.7
+Epidemies (>= 5% infectes) : 4695 sur 10000 | part moyenne quand l'epidemie demarre = 0.412
+
+Commande : .\bin\sir.exe --beta 0.0023 --repetitions 10000 --reseau cumule
+Résultat : Moyenne sur 10000 simulation(s) : part finale = 0.102 | pic = 9.1
+Epidemies (>= 5% infectes) : 3785 sur 10000 | part moyenne quand l'epidemie demarre = 0.256
+
+Commande : .\bin\sir.exe --beta 0.0023 --repetitions 10000 --reseau temporel
+Résultat : Moyenne sur 10000 simulation(s) : part finale = 0.091 | pic = 8.6
+Epidemies (>= 5% infectes) : 3588 sur 10000 | part moyenne quand l'epidemie demarre = 0.240
+
+Conclusion : écart réel (avec 10 000 simulations, l'incertitude sur la moyenne ou l'écart est moindre) que ce soit pour beta = 0,003 ou 0,0023, les deux écart valent environ -11%

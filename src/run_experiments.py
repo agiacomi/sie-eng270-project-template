@@ -28,7 +28,7 @@ FRACTIONS = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50]
 
 COLONNES = ["maladie", "beta", "reseau", "strategie", "fraction",
             "part_moyenne", "pic_moyen", "n_epidemies", "repetitions",
-            "part_si_epidemie"]
+            "part_si_epidemie", "erreur_part"]
 
 #les fonctions
 
@@ -48,12 +48,23 @@ def lancer(programme, beta, reseau, strategie, fraction, repetitions, graine):
                             check=True).stdout
     m1 = re.search(r"part finale = ([0-9.]+) \| pic = ([0-9.]+)", sortie)
     m2 = re.search(r"Epidemies .*: (\d+) sur (\d+)", sortie)
+
     if m1 is None or m2 is None:
         sys.exit("Erreur : sortie du programme illisible :\n" + sortie)
     m3 = re.search(r"epidemie demarre = ([0-9.]+)", sortie)
     part_si_epidemie = float(m3.group(1)) if m3 else 0.0
+
+    # Erreur standard de la moyenne (incertitude due au hasard), affichée par le C
+    m4 = re.search(r"erreur standard de la moyenne : ([0-9.]+)", sortie)
+    if m4 is None:
+        sys.exit("Erreur : erreur standard introuvable dans la sortie du programme")
+    erreur_part = float(m4.group(1))
+
     return (float(m1.group(1)), float(m1.group(2)), int(m2.group(1)),
-            int(m2.group(2)), part_si_epidemie)
+            int(m2.group(2)), part_si_epidemie, erreur_part)
+
+
+
 
 # Code principal
 def main():
@@ -92,11 +103,11 @@ def main():
         ecrivain.writerow(COLONNES)
 
         for i, (maladie, beta, reseau, strategie, fraction) in enumerate(lignes):
-            part, pic, n_epi, n_rep, part_epi = lancer(
+            part, pic, n_epi, n_rep, part_epi, erreur = lancer(
                 programme, beta, reseau, strategie, fraction, repetitions,
                 args.graine)
             ecrivain.writerow([maladie, beta, reseau, strategie, fraction,
-            part, pic, n_epi, n_rep, part_epi])
+            part, pic, n_epi, n_rep, part_epi, erreur])
 
             f.flush()
             print("[%d/%d] %s | %s | %s | fraction %.2f -> part finale %.3f"

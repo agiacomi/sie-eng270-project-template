@@ -29,6 +29,10 @@ def courbe(donnees, maladie, reseau, strategie, colonne):
     d = pd.concat([zero, d]).sort_values("fraction")
     return d.fraction * 100, d[colonne]
 
+def erreur_courbe(donnees, maladie, reseau, strategie):
+    """Erreur standard de la moyenne (en %) de la courbe, dans le même ordre que courbe()."""
+    _, e = courbe(donnees, maladie, reseau, strategie, "erreur_part")
+    return e * 100
 
 def main():
     try:
@@ -67,8 +71,14 @@ def main():
                               "part_moyenne")
             x, y_tem = courbe(donnees, maladie, "temporel", strategie,
                               "part_moyenne")
-            ax.plot(x, (y_tem.values - y_cum.values) * 100, marker="o", ms=3,
-                    label=NOMS[strategie], color=COULEURS[strategie])
+                        # Erreur de la différence : racine de la somme des carrés des deux erreurs.
+            # Intervalle à 95 % : plus ou moins 1.96 fois cette erreur.
+            e_cum = erreur_courbe(donnees, maladie, "cumule", strategie)
+            e_tem = erreur_courbe(donnees, maladie, "temporel", strategie)
+            erreur = 1.96 * (e_cum.values ** 2 + e_tem.values ** 2) ** 0.5
+            ax.errorbar(x, (y_tem.values - y_cum.values) * 100, yerr=erreur,
+                        marker="o", ms=3, capsize=2, linewidth=1,
+                        label=NOMS[strategie], color=COULEURS[strategie])
         ax.axhline(0, color="black", lw=0.8)
         ax.set_title("Maladie %s" % maladie, fontsize=10)
         ax.set_xlabel("Élèves vaccinés (%)")
