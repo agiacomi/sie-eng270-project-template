@@ -1,99 +1,100 @@
- /* Simulation d'une épidémie de type SIR(S = sain, I = infecté, R = rétabli) sur le réseau cumulé ou temporel
- Le code prend les fichier issu de prepare_data.py
- 
- Exemple de commande : bin/sir --beta 0.0015 --duree 4 --graine 1 --repetitions 100
- 
-  
- Options (si rien est mis : valeur par défaut) :
-  
-    --beta: probabilité qu'un I transmette la maladie à un S par contact de 20 sec (0.0015)
-    --duree: durée moyenne de l'infection, en jours (4)
-    --pas: durée d'un pas de temps du modèle, on met à jour tout les pas heures (1)
-    --graine: graine du générateur aléatoire, même graine = mêmes résultats car même tirage (1)
-    --repetitions: nombre de simulations (1)
-    --strategie: méthode de vaccination aucune, hasard, connectes ou connaissances (aucune)
-    --fraction: part des élèves vaccinés avant l'épidémie(ne sont jamais I) entre 0 et 0.9 (0)
-    --reseau: cumule ou temporel (cumule)
-    --r0: a servi à calibrer beta, si > 0 : mesure R0 avec ce nombre d'essais pas de simulation (0)
-    --dossier: dossier des fichiers de données (results)
+/* SIR-type epidemic simulation (S = susceptible, I = infected, R = recovered)
+ on the cumulative or temporal network with a vaccination strategy
+
+ The code reads the files produced by prepare_data.py
+
+ Example command: bin/sir --beta 0.0015 --duration 4 --seed 1 --repetitions 100
+
+ Options (if not specified: default value):
+
+    --beta: probability that an I transmits the disease to an S per 20-sec contact (0.0015)
+    --duration: average duration of infection, in days (4)
+    --step: duration of one time step of the model, updated every step hours (1)
+    --seed: random generator seed, same seed = same results (1)
+    --repetitions: number of simulations (1)
+    --strategy: vaccination method none, random, hubs or acquaintances (none)
+    --fraction: share of students vaccinated before the epidemic (they are never I) between 0 and 0.9 (0)
+    --network: cumulative or temporal (cumulative)
+    --r0: used to calibrate beta, if > 0: measure R0 with this number of trials, no simulation (0)
+    --folder: data files folder (results)
  */
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
-#define DOSSIER_PAR_DEFAUT "results"
-#define TAILLE_CHEMIN 256  /*taille max d'un chemin de fichier, max de caractère, utile pour "char"*/
-#define PAS_MAX 100000    /*sécurité : nombre maximal de pas par simulation */
+#define DEFAULT_FOLDER "results"
+#define PATH_SIZE 256  /* maximum size of a file path */
+#define MAX_STEPS 100000    /* safety: maximum number of steps per simulation */
 
-/* Les 4 états d'un élève */
-#define SAIN 0
-#define INFECTE 1
-#define RETABLI 2
-#define VACCINE 3
+/* The 4 states of a student */
+#define SUSCEPTIBLE 0
+#define INFECTED 1
+#define RECOVERED 2
+#define VACCINATED 3
 
-/*Type de réseau */
-#define CUMULE 0
-#define TEMPOREL 1
+/* Network type */
+#define CUMULATIVE 0
+#define TEMPORAL 1
 
-/* Une simulation est comptée comme "épidémie" si au moins cette part des élèves a été infectée*/
-#define SEUIL_EPIDEMIE 0.05 /*5% est un choix, sur 327 ça représente 16 élèves*/
+/* A simulation counts as an "epidemic" if at least this share of students was infected */
+#define EPIDEMIC_THRESHOLD 0.05 /* 5% is a choice, out of 327 that represents 16 students */
 
-/* Les stratégies de vaccination */
-#define AUCUNE 0
-#define HASARD 1
-#define CONNECTES 2
-#define CONNAISSANCES 3
+/* Vaccination strategies */
+#define NONE 0
+#define RANDOM 1
+#define HUBS 2
+#define ACQUAINTANCES 3
 
-/*Nombres aléatoires
-  On écrit notre propre générateur (xorshift) au lieu d'utiliser rand(),pour obtenir les mêmes résultats sous Windows et sous Linux */
-unsigned long long etat_alea = 88172645463325252ULL;
+/* Random numbers
+To get the same results under Windows and Linux,
+we used: xorshift64* generator (Marsaglia 2003; Vigna 2016), instead of rand(), reimplemented with the help of Claude (Anthropic)
+ */
+unsigned long long random_state = 88172645463325252ULL;
 
-/* Renvoie un nombre au hasard entre 0 (inclus) et 1 (exclu) */
-double alea(void) {
-    etat_alea ^= etat_alea >> 12;
-    etat_alea ^= etat_alea << 25;
-    etat_alea ^= etat_alea >> 27;
-    unsigned long long x = etat_alea * 2685821657736338717ULL;
+/* Returns a random number between 0 (included) and 1 (excluded) */
+double random_double(void) {
+    random_state ^= random_state >> 12;
+    random_state ^= random_state << 25;
+    random_state ^= random_state >> 27;
+    unsigned long long x = random_state * 2685821657736338717ULL;
     return (double)(x >> 11) / 9007199254740992.0;
 }
 
-/* Fixe la graine : une même graine donne toujours la même suite de nombres */
-void init_alea(unsigned long long graine) {
-    etat_alea = 88172645463325252ULL + graine;
+/* Sets the seed: the same seed always gives the same sequence of numbers */
+void init_random(unsigned long long seed) {
+    random_state = 88172645463325252ULL + seed;
     for (int k = 0; k < 20; k++) {
-        alea();
+        random_double();
     }
 }
 
-
-/*Lecture des fichiers*/
-
-/* Réserve de la mémoire, si il n'y en a pas assez (pas d'adresse trouvée), on affiche une erreur et on arrête le programme */
-void *reserver(size_t taille) {
-    void *p = malloc(taille);
+/* Reserves memory, if there is not enough (no address found), prints an error and stops the program */
+void *reserve(size_t size) {
+    void *p = malloc(size);
     if (p == NULL) {
-        printf("Erreur : pas assez de memoire\n");
+        printf("Error: not enough memory\n");
         exit(1);
     }
     return p;
 }
 
-/* Ouvre un fichier du dossier, si ça échoue, on arrête le programme*/
-FILE *ouvrir(const char *dossier, const char *nom, const char *mode) {
-    char chemin[TAILLE_CHEMIN];
-    snprintf(chemin, sizeof chemin, "%s/%s", dossier, nom);
-    FILE *f = fopen(chemin, mode);
+/* Opens a file from the folder, if it fails, stops the program */
+FILE *open_file(const char *folder, const char *name, const char *mode) {
+    char path[PATH_SIZE];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    FILE *f = fopen(path, mode);
     if (f == NULL) {
-        printf("Erreur : impossible d'ouvrir %s\n", chemin);
+        printf("Error: cannot open %s\n", path);
         exit(1);
     }
     return f;
 }
 
-/* Compte les lignes d'un fichier(ajoute 1 à chaque retour de ligne), lit le fichier*/
-int compter_lignes(const char *dossier, const char *nom) {
-    FILE *f = ouvrir(dossier, nom, "r");
+/* Counts the lines of a file (adds 1 for each newline), reads the file */
+int count_lines(const char *folder, const char *name) {
+    FILE *f = open_file(folder, name, "r");
     int n = 0;
     int c;
     while ((c = fgetc(f)) != EOF) {
@@ -105,549 +106,549 @@ int compter_lignes(const char *dossier, const char *nom) {
     return n;
 }
 
-/*Lecture des fichier de sortie de prepare_data.py*/
+/* Reading the output files of prepare_data.py */
 
-/* eleves.txt : chaque ligne contient "numero  identifiant  classe" */
-void lire_eleves(const char *dossier, int n, int *classe) {
-    FILE *f = ouvrir(dossier, "eleves.txt", "r");
-    int numero, identifiant;
+/* students.txt: each line contains "number  identifier  class" */
+void read_students(const char *folder, int n, int *class) {
+    FILE *f = open_file(folder, "students.txt", "r");
+    int number, identifier;
     for (int k = 0; k < n; k++) {
-        if (fscanf(f, "%d %d %d", &numero, &identifiant, &classe[k]) != 3) {
-            printf("Erreur : ligne illisible dans eleves.txt\n");
+        if (fscanf(f, "%d %d %d", &number, &identifier, &class[k]) != 3) {
+            printf("Error: unreadable line in students.txt\n");
             exit(1);
         }
     }
     fclose(f);
 }
 
-/* contacts_cumules.txt : chaque ligne contient "eleve1  eleve2  nombre_contacts"
-  C'est le réseau cumulé : un lien par paire d'élèves */
-void lire_contacts_cumules(const char *dossier, int n, int *eleve1, int *eleve2,
-                int *nombre_contacts) {
-    FILE *f = ouvrir(dossier, "contacts_cumules.txt", "r");
+/* cumulative_contacts.txt: each line contains "student1  student2  number_of_contacts"
+  This is the cumulative network: one link per pair of students */
+void read_cumulative_contacts(const char *folder, int n, int *student1, int *student2,
+                int *number_of_contacts) {
+    FILE *f = open_file(folder, "cumulative_contacts.txt", "r");
     for (int k = 0; k < n; k++) {
-        if (fscanf(f, "%d %d %d", &eleve1[k], &eleve2[k], &nombre_contacts[k]) != 3) {
-            printf("Erreur : ligne illisible dans contacts_cumules.txt\n");
+        if (fscanf(f, "%d %d %d", &student1[k], &student2[k], &number_of_contacts[k]) != 3) {
+            printf("Error: unreadable line in cumulative_contacts.txt\n");
             exit(1);
         }
     }
     fclose(f);
 }
 
-/* contacts_temporels.txt : chaque ligne contient "temps  eleve1  eleve2"
- C'est le réseau temporel : un contact de 20 secondes par ligne */
-void lire_contacts_temporels(const char *dossier, int n, long *temps, int *eleve1,
-                   int *eleve2) {
-    FILE *f = ouvrir(dossier, "contacts_temporels.txt", "r");
+/* temporal_contacts.txt: each line contains "time  student1  student2"
+ This is the temporal network: one 20-second contact per line */
+void read_temporal_contacts(const char *folder, int n, long *time, int *student1,
+                   int *student2) {
+    FILE *f = open_file(folder, "temporal_contacts.txt", "r");
     for (int k = 0; k < n; k++) {
-        if (fscanf(f, "%ld %d %d", &temps[k], &eleve1[k], &eleve2[k]) != 3) {
-            printf("Erreur : ligne illisible dans contacts_temporels.txt\n");
+        if (fscanf(f, "%ld %d %d", &time[k], &student1[k], &student2[k]) != 3) {
+            printf("Error: unreadable line in temporal_contacts.txt\n");
             exit(1);
         }
     }
     fclose(f);
 }
 
-/*Voisins et vaccination */
+/* Neighbors and vaccination */
 
-/* Pour chaque élève, construit la liste des voisins: élèves avec lesquels on a au moin un lien
- voisin: liste de tout les voisins de tous les élèves à la suite
- début: liste de où commence la liste de chaque élève dans voisin
- les voisins de l'élève k sont voisin[debut[k]] jusqu'à voisin[debut[k+1]-1]. */
-void construire_voisins(int n_eleves, int n_contacts_cumules, int *eleve1, int *eleve2,
-                        int *debut, int *voisin) {
-    for (int k = 0; k <= n_eleves; k++) {
-        debut[k] = 0;
+/* For each student, builds the list of neighbors: students with whom there is at least one link
+ neighbor: list of all neighbors of all students in sequence
+ start: list of where each student's list begins in neighbor
+ the neighbors of student k are neighbor[start[k]] up to neighbor[start[k+1]-1]. */
+void build_neighbors(int n_students, int n_cumulative_contacts, int *student1, int *student2,
+                        int *start, int *neighbor) {
+    for (int k = 0; k <= n_students; k++) {
+        start[k] = 0;
     }
-    for (int k = 0; k < n_contacts_cumules; k++) {
-        debut[eleve1[k] + 1]++;
-        debut[eleve2[k] + 1]++;
+    for (int k = 0; k < n_cumulative_contacts; k++) {
+        start[student1[k] + 1]++;
+        start[student2[k] + 1]++;
     }
-    for (int k = 0; k < n_eleves; k++) {
-        debut[k + 1] = debut[k + 1] + debut[k];
+    for (int k = 0; k < n_students; k++) {
+        start[k + 1] = start[k + 1] + start[k];
     }
-    int *place = reserver(n_eleves * sizeof(int));
-    for (int k = 0; k < n_eleves; k++) {
-        place[k] = debut[k];
+    int *place = reserve(n_students * sizeof(int));
+    for (int k = 0; k < n_students; k++) {
+        place[k] = start[k];
     }
-    for (int k = 0; k < n_contacts_cumules; k++) {
-        voisin[place[eleve1[k]]++] = eleve2[k];
-        voisin[place[eleve2[k]]++] = eleve1[k];
+    for (int k = 0; k < n_cumulative_contacts; k++) {
+        neighbor[place[student1[k]]++] = student2[k];
+        neighbor[place[student2[k]]++] = student1[k];
     }
     free(place);
 }
 
-/* Vaccine une part "fraction" des élèves selon la stratégie choisie
-  Les élèves vaccinés passent à l'état VACCINE : ils ne peuvent plus être infectés */
-void vacciner(int strategie, double fraction, int n_eleves, int *debut,
-              int *voisin, int *etat) {
-    int n_vacc = (int)(fraction * n_eleves + 0.5);
-    if (strategie == AUCUNE || n_vacc == 0) {
+/* Vaccinates a share "fraction" of students according to the chosen strategy
+  Vaccinated students move to the VACCINATED state: they can no longer be infected */
+void vaccinate(int strategy, double fraction, int n_students, int *start,
+              int *neighbor, int *state) {
+    int n_vacc = (int)(fraction * n_students + 0.5);
+    if (strategy == NONE || n_vacc == 0) {
         return;
     }
 
-    if (strategie == HASARD) {
-        /* On mélange la liste des élèves, puis on prend les n_vacc premiers */
-        int *liste = reserver(n_eleves * sizeof(int));
-        for (int k = 0; k < n_eleves; k++) {
-            liste[k] = k;
+    if (strategy == RANDOM) {
+        /* We shuffle the list of students, then take the first n_vacc */
+        int *list = reserve(n_students * sizeof(int));
+        for (int k = 0; k < n_students; k++) {
+            list[k] = k;
         }
         for (int k = 0; k < n_vacc; k++) {
-            int j = k + (int)(alea() * (n_eleves - k));
-            int temp = liste[k];
-            liste[k] = liste[j];
-            liste[j] = temp;
-            etat[liste[k]] = VACCINE;
+            int j = k + (int)(random_double() * (n_students - k));
+            int temp = list[k];
+            list[k] = list[j];
+            list[j] = temp;
+            state[list[k]] = VACCINATED;
         }
-        free(liste);
-    } else if (strategie == CONNECTES) {
-        /* On vaccine les élèves qui ont le plus de voisins */
+        free(list);
+    } else if (strategy == HUBS) {
+        /* We vaccinate the students with the most neighbors */
         for (int v = 0; v < n_vacc; v++) {
-            int meilleur = -1;
-            for (int k = 0; k < n_eleves; k++) {
-                if (etat[k] == VACCINE) {
+            int best = -1;
+            for (int k = 0; k < n_students; k++) {
+                if (state[k] == VACCINATED) {
                     continue;
                 }
-                if (meilleur < 0 || debut[k + 1] - debut[k] >
-                                        debut[meilleur + 1] - debut[meilleur]) {
-                    meilleur = k;
+                if (best < 0 || start[k + 1] - start[k] >
+                                        start[best + 1] - start[best]) {
+                    best = k;
                 }
             }
-            etat[meilleur] = VACCINE;
+            state[best] = VACCINATED;
         }
-    } else if (strategie == CONNAISSANCES) {
-        /* On tire un élève au hasard, et on vaccine l'un de ses voisins */
-        int fait = 0;
-        int essais = 0;
-        while (fait < n_vacc && essais < 1000 * n_vacc) {
-            essais++;
-            int a = (int)(alea() * n_eleves);
-            int degre = debut[a + 1] - debut[a];
-            if (degre == 0) {
+    } else if (strategy == ACQUAINTANCES) {
+        /* We pick a student at random, and vaccinate one of their neighbors */
+        int done = 0;
+        int trials = 0;
+        while (done < n_vacc && trials < 1000 * n_vacc) {
+            trials++;
+            int a = (int)(random_double() * n_students);
+            int degree = start[a + 1] - start[a];
+            if (degree == 0) {
                 continue;
             }
-            int b = voisin[debut[a] + (int)(alea() * degre)];
-            if (etat[b] != VACCINE) {
-                etat[b] = VACCINE;
-                fait++;
+            int b = neighbor[start[a] + (int)(random_double() * degree)];
+            if (state[b] != VACCINATED) {
+                state[b] = VACCINATED;
+                done++;
             }
         }
     }
 }
 
 /* Simulation
- Un pas de temps se déroule en trois temps :
- 1) Transmission: pour chaque lien entre un infecté et un sain, on tire au hasard si la maladie se transmet 
- 2) Guérison: chaque infecté guérit avec la probabilité q 
- 3) Mise à jour: les nouveaux infectés passent à l'état INFECTE
- Les nouveaux infectés sont notés à part (tableau "nouveau") pour que l'ordre des liens dans le fichier ne change pas le résultat
- Si "sortie" n'est pas NULL, on écrit l'évolution (temps, S, I, R)
- On renvoie la part d'élèves qui ont été infectés (patient zéro compris) et le plus grand nombre d'infectés en même temps (le pic)
+ A time step takes place in three stages:
+ 1) Transmission: for each link between an infected and a susceptible, we randomly draw whether the disease is transmitted
+ 2) Recovery: each infected recovers with probability q
+ 3) Update: newly infected students move to the INFECTED state
+ Newly infected are recorded separately (array "new") so that the order of links in the file does not change the result
+ If "output" is not NULL, we write the evolution (time, S, I, R)
+ We return the share of students that were infected (patient zero included) and the largest number of infected at the same time (the peak)
 */
-void simuler(int n_eleves, int n_contacts_cumules, int *eleve1, int *eleve2, double *probabilite_contact,
-             double q, double pas_h, int *etat, int *nouveau, FILE *sortie,
-             int strategie, double fraction, int *debut, int *voisin,
-             int reseau, double beta, int n_contacts_temporels, long *temps_contacts,
-             int *temporel_eleve1, int *temporel_eleve2, double periode_s,
-             double *part_finale, int *pic) {
-    for (int k = 0; k < n_eleves; k++) {
-        etat[k] = SAIN;
-        nouveau[k] = 0;
+void simulate(int n_students, int n_cumulative_contacts, int *student1, int *student2, double *contact_probability,
+             double q, double step_h, int *state, int *new_infected, FILE *output,
+             int strategy, double fraction, int *start, int *neighbor,
+             int network, double beta, int n_temporal_contacts, long *contact_times,
+             int *temporal_student1, int *temporal_student2, double period_s,
+             double *final_share, int *peak) {
+    for (int k = 0; k < n_students; k++) {
+        state[k] = SUSCEPTIBLE;
+        new_infected[k] = 0;
     }
 
-    /* Vaccination avant le début de l'épidémie */
-    vacciner(strategie, fraction, n_eleves, debut, voisin, etat);
+    /* Vaccination before the start of the epidemic */
+    vaccinate(strategy, fraction, n_students, start, neighbor, state);
 
-    /* Le patient zéro est un élève non vacciné tiré au hasard */
+    /* Patient zero is a non-vaccinated student picked at random */
     int zero;
     do {
-        zero = (int)(alea() * n_eleves);
-    } while (etat[zero] == VACCINE);
-    etat[zero] = INFECTE;
+        zero = (int)(random_double() * n_students);
+    } while (state[zero] == VACCINATED);
+    state[zero] = INFECTED;
 
-    /* Réseau temporel : on fait tourner la semaine de données en boucle
-     L'épidémie commence à un moment tiré au hasard dans la semaine
-     "suivant" est le prochain contact à traiter et "tour" le nombre de semaines déjà écoulées */
-    double debut_s = 0.0;
-    int suivant = 0;
-    long tour = 0;
-    if (reseau == TEMPOREL) {
-        debut_s = alea() * periode_s;
-        while (suivant < n_contacts_temporels && temps_contacts[suivant] < debut_s) {
-            suivant++;
+    /* Temporal network: we loop the week of data
+     The epidemic starts at a time picked at random in the week
+     "next" is the next contact to process and "lap" the number of weeks already elapsed */
+    double start_s = 0.0;
+    int next = 0;
+    long lap = 0;
+    if (network == TEMPORAL) {
+        start_s = random_double() * period_s;
+        while (next < n_temporal_contacts && contact_times[next] < start_s) {
+            next++;
         }
-        if (suivant == n_contacts_temporels) {
-            suivant = 0;
-            tour = 1;
+        if (next == n_temporal_contacts) {
+            next = 0;
+            lap = 1;
         }
     }
 
-    *pic = 0;
-    int n_sains = n_eleves;
-    int n_vaccines = 0;
-    int pas = 0;
-    while (pas < PAS_MAX) {
-        /* On compte les élèves dans chaque état */
-        n_sains = 0;
-        n_vaccines = 0;
-        int n_infectes = 0;
-        int n_retablis = 0;
-        for (int k = 0; k < n_eleves; k++) {
-            if (etat[k] == SAIN) {
-                n_sains++;
-            } else if (etat[k] == INFECTE) {
-                n_infectes++;
-            } else if (etat[k] == VACCINE) {
-                n_vaccines++;
+    *peak = 0;
+    int n_susceptible = n_students;
+    int n_vaccinated = 0;
+    int step = 0;
+    while (step < MAX_STEPS) {
+        /* We count the students in each state */
+        n_susceptible = 0;
+        n_vaccinated = 0;
+        int n_infected = 0;
+        int n_recovered = 0;
+        for (int k = 0; k < n_students; k++) {
+            if (state[k] == SUSCEPTIBLE) {
+                n_susceptible++;
+            } else if (state[k] == INFECTED) {
+                n_infected++;
+            } else if (state[k] == VACCINATED) {
+                n_vaccinated++;
             } else {
-                n_retablis++;
+                n_recovered++;
             }
         }
-        if (sortie != NULL) {
-            fprintf(sortie, "%.2f,%d,%d,%d\n", pas * pas_h, n_sains,
-                    n_infectes, n_retablis);
+        if (output != NULL) {
+            fprintf(output, "%.2f,%d,%d,%d\n", step * step_h, n_susceptible,
+                    n_infected, n_recovered);
         }
-        if (n_infectes > *pic) {
-            *pic = n_infectes;
+        if (n_infected > *peak) {
+            *peak = n_infected;
         }
-        if (n_infectes == 0) {
-            break;  /* plus personne n'est contagieux : l'épidémie est finie */
+        if (n_infected == 0) {
+            break;  /* no one is contagious anymore: the epidemic is over */
         }
 
         /* 1) Transmissions */
-        if (reseau == CUMULE) {
-            for (int k = 0; k < n_contacts_cumules; k++) {
-                int a = eleve1[k];
-                int b = eleve2[k];
-                /*Pour savoir si la maladie se transmet, on tire un nombre au hasard
-                   entre 0 et 1 et on le compare à la probabilité du lien :
-                   s'il est plus petit, la maladie se transmet*/
-                if (etat[a] == INFECTE && etat[b] == SAIN) {
-                    if (alea() < probabilite_contact[k]) {
-                        nouveau[b] = 1;
+        if (network == CUMULATIVE) {
+            for (int k = 0; k < n_cumulative_contacts; k++) {
+                int a = student1[k];
+                int b = student2[k];
+                /*To know if the disease is transmitted, we draw a random number
+                   between 0 and 1 and compare it to the link probability:
+                   if it is smaller, the disease is transmitted*/
+                if (state[a] == INFECTED && state[b] == SUSCEPTIBLE) {
+                    if (random_double() < contact_probability[k]) {
+                        new_infected[b] = 1;
                     }
-                } else if (etat[b] == INFECTE && etat[a] == SAIN) {
-                    if (alea() < probabilite_contact[k]) {
-                        nouveau[a] = 1;
+                } else if (state[b] == INFECTED && state[a] == SUSCEPTIBLE) {
+                    if (random_double() < contact_probability[k]) {
+                        new_infected[a] = 1;
                     }
                 }
             }
         } else {
-            /* On traite les vrais contacts de 20 s de ce pas de temps */
-            double fin_s = debut_s + (pas + 1) * pas_h * 3600.0;
-            while (tour * periode_s + temps_contacts[suivant] < fin_s) {
-                int a = temporel_eleve1[suivant];
-                int b = temporel_eleve2[suivant];
-                /*Même principe, mais pour un contact de 20 s la probabilité est beta*/
-                if (etat[a] == INFECTE && etat[b] == SAIN) {
-                    if (alea() < beta) {
-                        nouveau[b] = 1;
+            /* We process the real 20 s contacts of this time step */
+            double end_s = start_s + (step + 1) * step_h * 3600.0;
+            while (lap * period_s + contact_times[next] < end_s) {
+                int a = temporal_student1[next];
+                int b = temporal_student2[next];
+                /*Same principle, but for a 20 s contact the probability is beta*/
+                if (state[a] == INFECTED && state[b] == SUSCEPTIBLE) {
+                    if (random_double() < beta) {
+                        new_infected[b] = 1;
                     }
-                } else if (etat[b] == INFECTE && etat[a] == SAIN) {
-                    if (alea() < beta) {
-                        nouveau[a] = 1;
+                } else if (state[b] == INFECTED && state[a] == SUSCEPTIBLE) {
+                    if (random_double() < beta) {
+                        new_infected[a] = 1;
                     }
                 }
-                suivant++;
-                if (suivant == n_contacts_temporels) {
-                    suivant = 0;
-                    tour++;
+                next++;
+                if (next == n_temporal_contacts) {
+                    next = 0;
+                    lap++;
                 }
             }
         }
 
-        /* 2) Guérisons: chaque infecté guérit avec la probabilité q
-           Comme pour la transmission, on tire un nombre au hasard, s'il est plus petit que q, il passe à RETABLI */
-        for (int k = 0; k < n_eleves; k++) {
-            if (etat[k] == INFECTE && alea() < q) {
-                etat[k] = RETABLI;
+        /* 2) Recoveries: each infected recovers with probability q
+           As for transmission, we draw a random number, if it is smaller than q, it moves to RECOVERED */
+        for (int k = 0; k < n_students; k++) {
+            if (state[k] == INFECTED && random_double() < q) {
+                state[k] = RECOVERED;
             }
         }
 
-        /* 3) Mise à jour */
-        for (int k = 0; k < n_eleves; k++) {
-            if (nouveau[k] == 1) {
-                etat[k] = INFECTE;
-                nouveau[k] = 0;
+        /* 3) Update */
+        for (int k = 0; k < n_students; k++) {
+            if (new_infected[k] == 1) {
+                state[k] = INFECTED;
+                new_infected[k] = 0;
             }
         }
-        pas++;
+        step++;
     }
-    if (pas == PAS_MAX) {
-        printf("Attention : simulation arretee apres %d pas\n", PAS_MAX);
+    if (step == MAX_STEPS) {
+        printf("Warning: simulation stopped after %d steps\n", MAX_STEPS);
     }
-    /* Part de tous les élèves qui ont été infectés (les vaccinés ne comptent pas) */
-    *part_finale = (double)(n_eleves - n_sains - n_vaccines) / n_eleves;
+    /* Share of all students that were infected (vaccinated ones do not count) */
+    *final_share = (double)(n_students - n_susceptible - n_vaccinated) / n_students;
 }
 
-/* Fonction mesurer R0 
- R0 = nombre moyen d'élèves contaminés directement par un seul infecté placé dans une population entièrement saine, pendant toute sa durée d'infection
- On répète avec un patient zéro tiré au hasard */
-double mesurer_r0(int n_essais, int n_eleves, int n_contacts_cumules, int *eleve1,
-                  int *eleve2, double *probabilite_contact, double q) {
-    int *deja = reserver(n_eleves * sizeof(int));
+/* Function to measure R0
+ R0 = average number of students directly infected by a single infected placed in a fully susceptible population, during its entire infection duration
+ We repeat with a patient zero picked at random */
+double measure_r0(int n_trials, int n_students, int n_cumulative_contacts, int *student1,
+                  int *student2, double *contact_probability, double q) {
+    int *already = reserve(n_students * sizeof(int));
     long total = 0;
-    for (int essai = 0; essai < n_essais; essai++) {
-        for (int k = 0; k < n_eleves; k++) {
-            deja[k] = 0;
+    for (int trial = 0; trial < n_trials; trial++) {
+        for (int k = 0; k < n_students; k++) {
+            already[k] = 0;
         }
-        int zero = (int)(alea() * n_eleves);
-        int pas = 0;
-        while (pas < PAS_MAX) {
-            /* Le patient zéro peut contaminer chacun de ses voisins */
-            for (int k = 0; k < n_contacts_cumules; k++) {
-                int autre = -1;
-                if (eleve1[k] == zero) {
-                    autre = eleve2[k];
-                } else if (eleve2[k] == zero) {
-                    autre = eleve1[k];
+        int zero = (int)(random_double() * n_students);
+        int step = 0;
+        while (step < MAX_STEPS) {
+            /* The patient zero can infect each of its neighbors */
+            for (int k = 0; k < n_cumulative_contacts; k++) {
+                int other = -1;
+                if (student1[k] == zero) {
+                    other = student2[k];
+                } else if (student2[k] == zero) {
+                    other = student1[k];
                 }
-                if (autre >= 0 && deja[autre] == 0 && alea() < probabilite_contact[k]) {
-                    deja[autre] = 1;
+                if (other >= 0 && already[other] == 0 && random_double() < contact_probability[k]) {
+                    already[other] = 1;
                     total++;
                 }
             }
-            /* Après il guérit avec la probabilité q */
-            if (alea() < q) {
+            /* Then they recover with probability q */
+            if (random_double() < q) {
                 break;
             }
-            pas++;
+            step++;
         }
     }
-    free(deja);
-    return (double)total / n_essais;
+    free(already);
+    return (double)total / n_trials;
 }
 
 int main(int argc, char *argv[]) {
-    /* Valeurs par défaut des paramètres (modifiables en ligne de commande) */
-    const char *dossier = DOSSIER_PAR_DEFAUT;
+    /* Default parameter values (modifiable on the command line) */
+    const char *folder = DEFAULT_FOLDER;
     double beta = 0.0015;
-    double duree_jours = 4.0;
-    double pas_h = 1.0;
-    int graine = 1;
+    double duration_days = 4.0;
+    double step_h = 1.0;
+    int seed = 1;
     int repetitions = 1;
-    int strategie = AUCUNE;
+    int strategy = NONE;
     double fraction = 0.0;
-    int reseau = CUMULE;
-    int essais_r0 = 0;   /* si > 0 : on mesure R0 au lieu de simuler */
+    int network = CUMULATIVE;
+    int r0_trials = 0;   /* if > 0: we measure R0 instead of simulating */
 
-    /*Lecture des options tapées dans la commande*/
+    /* Reading the options typed on the command line */
     for (int k = 1; k < argc; k += 2) {
-        /*Si il y a une option sans valeur, on renvoie une erreur*/
+        /* If there is an option without a value, we return an error */
         if (k + 1 >= argc) {
-            printf("Erreur : il manque une valeur apres %s\n", argv[k]);
+            printf("Error: missing value after %s\n", argv[k]);
             return 1;
         }
         if (strcmp(argv[k], "--beta") == 0) {
             beta = atof(argv[k + 1]);
-        } else if (strcmp(argv[k], "--duree") == 0) {
-            duree_jours = atof(argv[k + 1]);
-        } else if (strcmp(argv[k], "--pas") == 0) {
-            pas_h = atof(argv[k + 1]);
-        } else if (strcmp(argv[k], "--graine") == 0) {
-            graine = atoi(argv[k + 1]);
+        } else if (strcmp(argv[k], "--duration") == 0) {
+            duration_days = atof(argv[k + 1]);
+        } else if (strcmp(argv[k], "--step") == 0) {
+            step_h = atof(argv[k + 1]);
+        } else if (strcmp(argv[k], "--seed") == 0) {
+            seed = atoi(argv[k + 1]);
         } else if (strcmp(argv[k], "--repetitions") == 0) {
             repetitions = atoi(argv[k + 1]);
-        } else if (strcmp(argv[k], "--strategie") == 0) {
-            if (strcmp(argv[k + 1], "aucune") == 0) {
-                strategie = AUCUNE;
-            } else if (strcmp(argv[k + 1], "hasard") == 0) {
-                strategie = HASARD;
-            } else if (strcmp(argv[k + 1], "connectes") == 0) {
-                strategie = CONNECTES;
-            } else if (strcmp(argv[k + 1], "connaissances") == 0) {
-                strategie = CONNAISSANCES;
+        } else if (strcmp(argv[k], "--strategy") == 0) {
+            if (strcmp(argv[k + 1], "none") == 0) {
+                strategy = NONE;
+            } else if (strcmp(argv[k + 1], "random") == 0) {
+                strategy = RANDOM;
+            } else if (strcmp(argv[k + 1], "hubs") == 0) {
+                strategy = HUBS;
+            } else if (strcmp(argv[k + 1], "acquaintances") == 0) {
+                strategy = ACQUAINTANCES;
             } else {
-                printf("Erreur : strategie inconnue %s\n", argv[k + 1]);
+                printf("Error: unknown strategy %s\n", argv[k + 1]);
                 return 1;
             }
-        } else if (strcmp(argv[k], "--reseau") == 0) {
-            if (strcmp(argv[k + 1], "cumule") == 0) {
-                reseau = CUMULE;
-            } else if (strcmp(argv[k + 1], "temporel") == 0) {
-                reseau = TEMPOREL;
+        } else if (strcmp(argv[k], "--network") == 0) {
+            if (strcmp(argv[k + 1], "cumulative") == 0) {
+                network = CUMULATIVE;
+            } else if (strcmp(argv[k + 1], "temporal") == 0) {
+                network = TEMPORAL;
             } else {
-                printf("Erreur : reseau inconnu %s\n", argv[k + 1]);
+                printf("Error: unknown network %s\n", argv[k + 1]);
                 return 1;
             }
         } else if (strcmp(argv[k], "--fraction") == 0) {
             fraction = atof(argv[k + 1]);
         } else if (strcmp(argv[k], "--r0") == 0) {
-            essais_r0 = atoi(argv[k + 1]);
-        } else if (strcmp(argv[k], "--dossier") == 0) {
-            dossier = argv[k + 1];
+            r0_trials = atoi(argv[k + 1]);
+        } else if (strcmp(argv[k], "--folder") == 0) {
+            folder = argv[k + 1];
         } else {
-            /*Si on met une option inconnue, on renvoit une erreur*/
-            printf("Erreur : option inconnue %s\n", argv[k]);
+            /* If an unknown option is given, we return an error */
+            printf("Error: unknown option %s\n", argv[k]);
             return 1;
         }
     }
-    /*Si valeurs sont pas valide on renvoie une erreur*/
-    if (beta < 0 || beta > 1 || duree_jours <= 0 || pas_h <= 0 || repetitions < 1 ||
+    /* If values are not valid we return an error */
+    if (beta < 0 || beta > 1 || duration_days <= 0 || step_h <= 0 || repetitions < 1 ||
         fraction < 0 || fraction > 0.9) {
-        printf("Erreur : valeur de parametre invalide\n");
+        printf("Error: invalid parameter value\n");
         return 1;
     }
 
-    /* 1. On compte les lignes pour savoir quelle taille donner aux tableaux */
-    int n_eleves   = compter_lignes(dossier, "eleves.txt");
-    int n_contacts_cumules    = compter_lignes(dossier, "contacts_cumules.txt");
-    int n_contacts_temporels = compter_lignes(dossier, "contacts_temporels.txt");
+    /* 1. We count the lines to know what size to give the arrays */
+    int n_students   = count_lines(folder, "students.txt");
+    int n_cumulative_contacts    = count_lines(folder, "cumulative_contacts.txt");
+    int n_temporal_contacts = count_lines(folder, "temporal_contacts.txt");
 
-    /* 2. On réserve la mémoire */
-    int *classe      = reserver(n_eleves * sizeof(int));
-    int *cumule_eleve1 = reserver(n_contacts_cumules * sizeof(int));
-    int *cumule_eleve2 = reserver(n_contacts_cumules * sizeof(int));
-    int *nombre_contacts_cumules     = reserver(n_contacts_cumules * sizeof(int));
-    double *probabilite_contact   = reserver(n_contacts_cumules * sizeof(double));
-    long *temps_contacts    = reserver(n_contacts_temporels * sizeof(long));
-    int *temporel_eleve1    = reserver(n_contacts_temporels * sizeof(int));
-    int *temporel_eleve2    = reserver(n_contacts_temporels * sizeof(int));
-    int *etat        = reserver(n_eleves * sizeof(int));
-    int *nouveau     = reserver(n_eleves * sizeof(int));
-    int *debut       = reserver((n_eleves + 1) * sizeof(int));
-    int *voisin      = reserver(2 * n_contacts_cumules * sizeof(int));
+    /* 2. We reserve memory */
+    int *class      = reserve(n_students * sizeof(int));
+    int *cumulative_student1 = reserve(n_cumulative_contacts * sizeof(int));
+    int *cumulative_student2 = reserve(n_cumulative_contacts * sizeof(int));
+    int *cumulative_number_of_contacts     = reserve(n_cumulative_contacts * sizeof(int));
+    double *contact_probability   = reserve(n_cumulative_contacts * sizeof(double));
+    long *contact_times    = reserve(n_temporal_contacts * sizeof(long));
+    int *temporal_student1    = reserve(n_temporal_contacts * sizeof(int));
+    int *temporal_student2    = reserve(n_temporal_contacts * sizeof(int));
+    int *state        = reserve(n_students * sizeof(int));
+    int *new_infected     = reserve(n_students * sizeof(int));
+    int *start       = reserve((n_students + 1) * sizeof(int));
+    int *neighbor      = reserve(2 * n_cumulative_contacts * sizeof(int));
 
-    /* 3. On lit les fichiers */
-    lire_eleves(dossier, n_eleves, classe);
-    lire_contacts_cumules(dossier, n_contacts_cumules, cumule_eleve1, cumule_eleve2, nombre_contacts_cumules);
-    lire_contacts_temporels(dossier, n_contacts_temporels, temps_contacts, temporel_eleve1, temporel_eleve2);
+    /* 3. We read the files */
+    read_students(folder, n_students, class);
+    read_cumulative_contacts(folder, n_cumulative_contacts, cumulative_student1, cumulative_student2, cumulative_number_of_contacts);
+    read_temporal_contacts(folder, n_temporal_contacts, contact_times, temporal_student1, temporal_student2);
 
-    /* 4. Vérification de la lecture */
+    /* 4. Checking the reading */
     int n_classes = 0;
-    for (int k = 0; k < n_eleves; k++) {
-        if (classe[k] + 1 > n_classes) {
-            n_classes = classe[k] + 1;
+    for (int k = 0; k < n_students; k++) {
+        if (class[k] + 1 > n_classes) {
+            n_classes = class[k] + 1;
         }
     }
-    long somme = 0;
-    for (int k = 0; k < n_contacts_cumules; k++) {
-        somme = somme + nombre_contacts_cumules[k];
+    long sum = 0;
+    for (int k = 0; k < n_cumulative_contacts; k++) {
+        sum = sum + cumulative_number_of_contacts[k];
     }
-    double duree_totale_h = temps_contacts[n_contacts_temporels - 1] / 3600.0;
-    printf("Eleves : %d | Classes : %d | Liens : %d | Contacts : %d\n",
-           n_eleves, n_classes, n_contacts_cumules, n_contacts_temporels);
-    printf("Somme des contacts cumules : %ld | Duree des donnees : %.1f h\n",
-           somme, duree_totale_h);
+    double total_duration_h = contact_times[n_temporal_contacts - 1] / 3600.0;
+    printf("Students: %d | Classes: %d | Links: %d | Contacts: %d\n",
+           n_students, n_classes, n_cumulative_contacts, n_temporal_contacts);
+    printf("Sum of cumulative contacts: %ld | Data duration: %.1f h\n",
+           sum, total_duration_h);
 
-    construire_voisins(n_eleves, n_contacts_cumules, cumule_eleve1, cumule_eleve2, debut, voisin);
+    build_neighbors(n_students, n_cumulative_contacts, cumulative_student1, cumulative_student2, start, neighbor);
 
-    /* 5. Probabilités du modèle
-     Un lien qui a eu n contacts pendant la durée totale T reçoit en moyenne n * pas / T contacts par pas
-     Chacun transmet avec la probabilité beta, donc : p = 1 - (1 - beta)^(n * pas / T) 
-     Un infecté guérit avec la probabilité q = 1 - exp(-pas / durée) */
-    for (int k = 0; k < n_contacts_cumules; k++) {
-        probabilite_contact[k] = 1.0 - pow(1.0 - beta, nombre_contacts_cumules[k] * pas_h / duree_totale_h);
+    /* 5. Model probabilities
+     A link that had n contacts during the total duration T receives on average n * step / T contacts per step
+     Each transmits with probability beta, so: p = 1 - (1 - beta)^(n * step / T)
+     An infected recovers with probability q = 1 - exp(-step / duration) */
+    for (int k = 0; k < n_cumulative_contacts; k++) {
+        contact_probability[k] = 1.0 - pow(1.0 - beta, cumulative_number_of_contacts[k] * step_h / total_duration_h);
     }
-    double q = 1.0 - exp(-pas_h / (duree_jours * 24.0));
+    double q = 1.0 - exp(-step_h / (duration_days * 24.0));
 
-    /* 6. Si l'option --r0 est donnée : on mesure R0 et on s'arrête */
-    init_alea((unsigned long long)graine);
-    if (essais_r0 > 0) {
-        double r0 = mesurer_r0(essais_r0, n_eleves, n_contacts_cumules, cumule_eleve1,
-                               cumule_eleve2, probabilite_contact, q);
-        printf("R0 mesure sur %d essais : %.3f (beta = %g, duree = %g j)\n",
-               essais_r0, r0, beta, duree_jours);
+    /* 6. If the --r0 option is given: we measure R0 and stop */
+    init_random((unsigned long long)seed);
+    if (r0_trials > 0) {
+        double r0 = measure_r0(r0_trials, n_students, n_cumulative_contacts, cumulative_student1,
+                               cumulative_student2, contact_probability, q);
+        printf("R0 measured on %d trials: %.3f (beta = %g, duration = %g d)\n",
+               r0_trials, r0, beta, duration_days);
         return 0;
     }
 
-    /* 7. Les simulations */
-    /*les résultats vont dans le fichier du réseau cumulé sauf si on simule le temporel, ils vont dans le reseau temporel*/
-    const char *nom_courbe = "sir_cumule.csv";
-    const char *nom_resume = "resume_cumule.csv";
-    if (reseau == TEMPOREL) {
-        nom_courbe = "sir_temporel.csv";
-        nom_resume = "resume_temporel.csv";
+    /* 7. The simulations */
+    /* results go into the cumulative network file unless we simulate the temporal one, then they go into the temporal network */
+    const char *curve_name = "sir_cumulative.csv";
+    const char *summary_name = "summary_cumulative.csv";
+    if (network == TEMPORAL) {
+        curve_name = "sir_temporal.csv";
+        summary_name = "summary_temporal.csv";
     }
-    /*on ouvre les deux fichiers et on écrit la ligne de titre*/
-    FILE *courbe = ouvrir(dossier, nom_courbe, "w");
-    fprintf(courbe, "temps_h,S,I,R\n");
-    FILE *resume = ouvrir(dossier, nom_resume, "w");
-    fprintf(resume, "simulation,part_finale,pic\n");
+    /* we open both files and write the header line */
+    FILE *curve = open_file(folder, curve_name, "w");
+    fprintf(curve, "time_h,S,I,R\n");
+    FILE *summary = open_file(folder, summary_name, "w");
+    fprintf(summary, "simulation,final_share,peak\n");
 
-    /* Un cycle complet des données dure un peu plus que le dernier contact */
-    double periode_s = temps_contacts[n_contacts_temporels - 1] + 20.0;
-    /*Totaux pour calculer les moyennes*/
-    double somme_part = 0.0;
-    double somme_part_carre = 0.0;   /* pour l'écart-type */
-    double somme_pic = 0.0;
-    int n_epidemies = 0;
-    double somme_part_epidemies = 0.0;
+    /* A full cycle of the data lasts a little more than the last contact */
+    double period_s = contact_times[n_temporal_contacts - 1] + 20.0;
+    /* Totals to compute the averages */
+    double sum_share = 0.0;
+    double sum_share_squared = 0.0;   /* for the standard deviation */
+    double sum_peak = 0.0;
+    int n_epidemics = 0;
+    double sum_share_epidemics = 0.0;
 
-    /*On lance "repetitions" simulations. La graine n'est fixée qu'une fois,
-       avant la boucle : chaque simulation continue donc la même suite de
-       nombres aléatoires et donne un résultat différent des autres.*/
+    /* We run "repetitions" simulations. The seed is set only once,
+       before the loop: each simulation therefore continues the same sequence of
+       random numbers and gives a different result from the others.*/
     for (int r = 0; r < repetitions; r++) {
-        double part_finale;
-        int pic;
-        /* On enregistre la courbe complète seulement pour la première */
-        FILE *sortie = NULL;
+        double final_share;
+        int peak;
+        /* We record the full curve only for the first one */
+        FILE *output = NULL;
         if (r == 0) {
-            sortie = courbe;
+            output = curve;
         }
-        simuler(n_eleves, n_contacts_cumules, cumule_eleve1, cumule_eleve2, probabilite_contact, q, pas_h,
-                etat, nouveau, sortie, strategie, fraction, debut, voisin,
-                reseau, beta, n_contacts_temporels, temps_contacts, temporel_eleve1, temporel_eleve2,
-                periode_s, &part_finale, &pic);
-        /*On met à jour les totaux*/
-        fprintf(resume, "%d,%.5f,%d\n", r, part_finale, pic);
-        somme_part = somme_part + part_finale;
-        somme_part_carre = somme_part_carre + part_finale * part_finale;
-        somme_pic = somme_pic + pic;
-        if (part_finale >= SEUIL_EPIDEMIE) {
-            n_epidemies++;
-            somme_part_epidemies = somme_part_epidemies + part_finale;
+        simulate(n_students, n_cumulative_contacts, cumulative_student1, cumulative_student2, contact_probability, q, step_h,
+                state, new_infected, output, strategy, fraction, start, neighbor,
+                network, beta, n_temporal_contacts, contact_times, temporal_student1, temporal_student2,
+                period_s, &final_share, &peak);
+        /* We update the totals */
+        fprintf(summary, "%d,%.5f,%d\n", r, final_share, peak);
+        sum_share = sum_share + final_share;
+        sum_share_squared = sum_share_squared + final_share * final_share;
+        sum_peak = sum_peak + peak;
+        if (final_share >= EPIDEMIC_THRESHOLD) {
+            n_epidemics++;
+            sum_share_epidemics = sum_share_epidemics + final_share;
         }
     }
-    fclose(courbe);
-    fclose(resume);
-    /*Affichage des paramètre utilisés et des moyennes*/
-    printf("Parametres : beta = %g | duree = %g j | pas = %g h | graine = %d | "
-           "reseau = %s\n", beta, duree_jours, pas_h, graine,
-           reseau == CUMULE ? "cumule" : "temporel");
-    printf("Vaccination : strategie = %d (0 aucune, 1 hasard, 2 connectes, "
-           "3 connaissances) | fraction = %g\n", strategie, fraction);
-    printf("Moyenne sur %d simulation(s) : part finale = %.3f | pic = %.1f\n",
-           repetitions, somme_part / repetitions, somme_pic / repetitions);
+    fclose(curve);
+    fclose(summary);
+    /* Display of the parameters used and the averages */
+    printf("Parameters: beta = %g | duration = %g d | step = %g h | seed = %d | "
+           "network = %s\n", beta, duration_days, step_h, seed,
+           network == CUMULATIVE ? "cumulative" : "temporal");
+    printf("Vaccination: strategy = %d (0 none, 1 random, 2 hubs, "
+           "3 acquaintances) | fraction = %g\n", strategy, fraction);
+    printf("Average over %d simulation(s): final share = %.3f | peak = %.1f\n",
+           repetitions, sum_share / repetitions, sum_peak / repetitions);
 
-    /* Ecart-type de la part finale entre les simulations et erreur standard de la
-       moyenne = écart-type / racine(nombre de simulations) : elle mesure l'incertitude
-       de la moyenne due au hasard
-    Avec une seule simulation, on met 0. */
-    double moyenne = somme_part / repetitions;
+    /* Standard deviation of the final share between simulations and standard error of the
+       mean = standard deviation / square root(number of simulations): it measures the uncertainty
+       of the mean due to randomness
+    With only one simulation, we set 0. */
+    double mean = sum_share / repetitions;
     double variance = 0.0;
     if (repetitions > 1) {
-        variance = (somme_part_carre - repetitions * moyenne * moyenne) / (repetitions - 1);
+        variance = (sum_share_squared - repetitions * mean * mean) / (repetitions - 1);
     }
     if (variance < 0.0) {
-        variance = 0.0;   /* petite erreur d'arrondi possible */
+        variance = 0.0;   /* small rounding error possible */
     }
-    double ecart_type = sqrt(variance);
-    printf("Ecart-type de la part finale : %.4f | erreur standard de la moyenne : %.5f\n",
-           ecart_type, ecart_type / sqrt((double)repetitions)); 
+    double std_dev = sqrt(variance);
+    printf("Standard deviation of the final share: %.4f | standard error of the mean: %.5f\n",
+           std_dev, std_dev / sqrt((double)repetitions)); 
 
-    /*Moyenne sur les épidémie qui ont démarré*/
-    if (n_epidemies > 0) {
-        printf("Epidemies (>= %.0f%% infectes) : %d sur %d | part moyenne "
-               "quand l'epidemie demarre = %.3f\n", SEUIL_EPIDEMIE * 100,
-               n_epidemies, repetitions, somme_part_epidemies / n_epidemies);
+    /* Average over the epidemics that started */
+    if (n_epidemics > 0) {
+        printf("Epidemics (>= %.0f%% infected): %d out of %d | average share "
+               "when the epidemic starts = %.3f\n", EPIDEMIC_THRESHOLD * 100,
+               n_epidemics, repetitions, sum_share_epidemics / n_epidemics);
     } else {
-        printf("Epidemies (>= %.0f%% infectes) : 0 sur %d\n",
-               SEUIL_EPIDEMIE * 100, repetitions);
+        printf("Epidemics (>= %.0f%% infected): 0 out of %d\n",
+               EPIDEMIC_THRESHOLD * 100, repetitions);
     }
 
-    /* 8. On libère la mémoire */
-    free(classe);
-    free(cumule_eleve1);
-    free(cumule_eleve2);
-    free(nombre_contacts_cumules);
-    free(probabilite_contact);
-    free(temps_contacts);
-    free(temporel_eleve1);
-    free(temporel_eleve2);
-    free(etat);
-    free(nouveau);
-    free(debut);
-    free(voisin);
+    /* 8. We free the memory */
+    free(class);
+    free(cumulative_student1);
+    free(cumulative_student2);
+    free(cumulative_number_of_contacts);
+    free(contact_probability);
+    free(contact_times);
+    free(temporal_student1);
+    free(temporal_student2);
+    free(state);
+    free(new_infected);
+    free(start);
+    free(neighbor);
     return 0;
 }

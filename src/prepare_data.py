@@ -1,15 +1,15 @@
-"""Préparation des données pour le programme sir.c
-Sortie : 4 fichiers (eleves.txt, classes.txt, contacts_temporels.txt, contacts_cumules.txt)"""
+"""Data preparation for the sir.c program
+Output: 4 files (students.txt, classes.txt, temporal_contacts.txt, cumulative_contacts.txt)
+"""
 
 import pandas as pd
 import os
 
-# Création du dossier résultat si il n'existe pas
+# Create the results folder if it does not exist
 if not os.path.exists("results"):
     os.mkdir("results")
 
-
-# Lecture des fichiers de données comme dans explore_data
+# Read the data files as in src/explore_data.py
 contacts = pd.read_csv(
     "data/HighSchool2013_proximity_net.csv.gz",
     sep=" ",
@@ -25,113 +25,96 @@ infos = pd.read_csv(
 )
 
 
-# NUMEROTATION DES ELEVES
-
-# Liste des élèves présents dans les contacts trié par ordre croissant
-eleves = pd.unique(contacts[["i", "j"]].values.ravel())
-eleves = sorted(eleves)
-
-# Chaque élève prend le numéro de sa position (0 à 326)
+# Numbering of the students
+students = pd.unique(contacts[["i", "j"]].values.ravel())
+students = sorted(students)
+# Each student gets the number of its position (0 to 326)
 index = {}
+for k in range(len(students)):
+    index[students[k]] = k
 
-for k in range(len(eleves)):
-    index[eleves[k]] = k
 
-
-# NUMEROTATION DES CLASSES
-
-# Récupération des classes de chaque élève, trie et on enleve les répétitions
+# Numbering of the classes
 classes = infos.set_index("id")["class"]
-
-noms_classes = sorted(classes.loc[eleves].unique())
-
-# On donne un numéro à chaque classe (0 à 9)
-index_classe = {}
-
-for k in range(len(noms_classes)):
-    index_classe[noms_classes[k]] = k
+class_names = sorted(classes.loc[students].unique())
+# Each class is given a number (0 to 9)
+class_index = {}
+for k in range(len(class_names)):
+    class_index[class_names[k]] = k
 
 
-# CREATION DU FICHIER eleves.txt
-# Une ligne par élève avec 3 colonnes : nouveau numéro d'élève, identifinat d'origine, numéro de classe
-
-eleves_fichier = pd.DataFrame({
-    "index": range(len(eleves)),
-    "id": eleves,
-    "class": [index_classe[classes[eleve]] for eleve in eleves]
+# Creation of the students.txt file
+# One line per student with 3 columns: new student number, original identifier, class number
+students_file = pd.DataFrame({
+    "index": range(len(students)),
+    "id": students,
+    "class": [class_index[classes[student]] for student in students]
 })
 
-eleves_fichier.to_csv(
-    "results/eleves.txt",
+students_file.to_csv(
+    "results/students.txt",
     sep=" ",
     index=False,
     header=False
 )
 
 
-# CREATION DU FICHIER classes.txt
-# Une ligne par classe avec 2 colonnes : numéro de classe et nom de classe
-# Prévu pour une éventuelle stratégie : fermeture de classe
-
+# Creation of the classes.txt file
+# One line per class with 2 columns: class number and class name
+# Designed for a possible strategy: class closure
 f = open("results/classes.txt", "w")
-
-for nom in noms_classes:
-    f.write(str(index_classe[nom]) + " " + str(nom) + "\n")
+for name in class_names:
+    f.write(str(class_index[name]) + " " + str(name) + "\n")
 
 f.close()
 
 
-# CREATION DU FICHIER contacts_temporels.txt
-# Réseau temporel : on a le moment de chaque contact
+#Creation of the temporal_contacts.txt file
+# Temporal network: we have the time of each contact
+contacts = contacts.sort_values("t") # t gives the time in seconds of each contact
+start_time = contacts["t"].min() # We reset the time to zero using the first contact as origin
 
-# On trie les contacts dans l'ordre chronologique
-contacts = contacts.sort_values("t")
-
-# On remet le temps à zéro en utilisant le premier contact comme origine
-temps_debut = contacts["t"].min()
-
-contacts_temporels = pd.DataFrame({
-    "t": contacts["t"] - temps_debut,
+temporal_contacts = pd.DataFrame({
+    "t": contacts["t"] - start_time,
     "i": contacts["i"].map(index),
     "j": contacts["j"].map(index)
 })
 
-contacts_temporels.to_csv(
-    "results/contacts_temporels.txt",
+temporal_contacts.to_csv(
+    "results/temporal_contacts.txt",
     sep=" ",
     index=False,
     header=False
 )
 
 
-# CREATION DU FICHIER contacts_cumules.txt
-# Réseau cumulé :on prend le nombre de contacts entre chaque paire d'élèves sans le moment du contact
+# Creation of the cumulative_contacts.txt file
+# Cumulative network: we take the number of contacts between each pair of students without the contact time
 
-# On reconnaît les mêmes paires : par exemple (0,3) et (3,0) deviennent (0,3)
-a = contacts_temporels[["i", "j"]].min(axis=1)
-b = contacts_temporels[["i", "j"]].max(axis=1)
+# We recognize the same pairs: for example (0,3) and (3,0) become (0,3)
+a = temporal_contacts[["i", "j"]].min(axis=1)
+b = temporal_contacts[["i", "j"]].max(axis=1)
 
-contacts_cumules = pd.DataFrame({
+cumulative_contacts = pd.DataFrame({
     "i": a,
     "j": b
 })
 
-# On compte le nombre de contacts pour chaque paire et trie
-contacts_cumules = contacts_cumules.groupby(["i", "j"]).size().reset_index(name="nombre_contacts")
+# We count the number of contacts for each pair and sort
+cumulative_contacts = cumulative_contacts.groupby(["i", "j"]).size().reset_index(name="number_of_contacts")
 
-contacts_cumules = contacts_cumules.sort_values(["i", "j"])
+cumulative_contacts = cumulative_contacts.sort_values(["i", "j"])
 
-contacts_cumules.to_csv(
-    "results/contacts_cumules.txt",
+cumulative_contacts.to_csv(
+    "results/cumulative_contacts.txt",
     sep=" ",
     index=False,
     header=False
 )
 
 
-# AFFICHAGE DES RESULTATS
-
-print("Nombre d'élèves :", len(eleves))
-print("Nombre de classes :", len(noms_classes))
-print("Nombre de contacts temporels :", len(contacts_temporels))
-print("Nombre de paires de contacts cumulés :", len(contacts_cumules))
+# Display
+print("Number of students:", len(students))
+print("Number of classes:", len(class_names))
+print("Number of temporal contacts:", len(temporal_contacts))
+print("Number of cumulative contact pairs:", len(cumulative_contacts))

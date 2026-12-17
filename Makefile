@@ -1,26 +1,26 @@
-# Makefile : "make" refait tout (données, programme C, expériences, figures).
-# Test rapide : make RAPIDE=--rapide
-# Sous Linux : python3 ; sous Windows avec le venv activé, mettre PYTHON=python
+# Makefile: "make" redoes everything (data, C program, experiments, figures).
+# Quick test: make FAST=--fast
+# On Linux: python3; on Windows with the venv activated, use PYTHON=python
 PYTHON ?= python3
 CC ?= gcc
-RAPIDE ?=
+FAST ?=
 
-all: donnees compile experiences figures
+all: data build experiments figures
 
-donnees:
+data:
 	$(PYTHON) src/prepare_data.py
 
-compile:
+build:
 	mkdir -p bin
 	$(CC) -O2 -Wall -Wextra -o bin/sir src/sir.c -lm
 
-experiences: compile
-	$(PYTHON) src/run_experiments.py $(RAPIDE)
+experiments: data build
+	$(PYTHON) src/run_experiments.py $(FAST)
 
-figures:
+figures: experiments
 	$(PYTHON) src/plot_experiments.py
 
-nettoyer:
+clean:
 	rm -f bin/sir bin/sir.exe results/*.csv results/*.png results/*.txt
 
-.PHONY: all donnees compile experiences figures nettoyer
+.PHONY: all data build experiments figures clean

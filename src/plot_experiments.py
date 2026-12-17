@@ -1,9 +1,10 @@
-"""Figures des résultats : comparaison des stratégies de vaccination entre réseau cumulé et temporel.
+"""Result figures: comparison of vaccination strategies between cumulative and temporal networks.
 
-Lit results/experiments.csv (produit par run_experiments.py) et enregistre dans results/ :
-fig_strategies.png : part finale d'infectés selon la fraction vaccinée(une colonne par réseau, une ligne par maladie)
-fig_difference.png : différence temporel - cumulé
-fig_epidemies.png : part des simulations où l'épidémie démarre (maladie moyenne)
+Reads results/experiments.csv (produced by run_experiments.py) and saves in results/:
+fig_strategies.png : final share of infected vs vaccinated fraction
+                     (one column per network, one row per disease)
+fig_difference.png : difference temporal - cumulative
+fig_epidemics.png  : share of simulations where the epidemic starts (medium disease)
 """
 import sys
 
@@ -12,99 +13,115 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
-ENTREE = "results/experiments.csv"
-COULEURS = {"hasard": "tab:blue", "connectes": "tab:red",
-            "connaissances": "tab:green"}
-NOMS = {"hasard": "Au hasard", "connectes": "Plus connectés",
-        "connaissances": "Connaissances"}
-MALADIES = ["faible", "moyenne", "forte"]
-RESEAUX = ["cumule", "temporel"]
+INPUT = "results/experiments.csv"
+COLORS = {"random": "tab:blue", "hubs": "tab:red",
+          "acquaintances": "tab:green"}
+NAMES = {"random": "Random", "hubs": "Hubs",
+         "acquaintances": "Acquaintances"}
+DISEASES = ["low", "medium", "high"]
+NETWORKS = ["cumulative", "temporal"]
 
-
-def courbe(donnees, maladie, reseau, strategie, colonne):
-    """Valeurs de la colonne en fonction de la fraction (avec le point 0)."""
-    d = donnees[(donnees.maladie == maladie) & (donnees.reseau == reseau)]
-    zero = d[d.strategie == "aucune"]
-    d = d[d.strategie == strategie]
+# Values of the column as a function of the fraction (with the point at 0)
+def curve(data, disease, network, strategy, column):
+    
+    d = data[(data.disease == disease) & (data.network == network)]
+    # The no-vaccine case is computed only once per disease and per network
+    # (a single "none" row in experiments.csv). We add it at the beginning of
+    # each curve, so that all strategies start from the same point at 0 %
+    zero = d[d.strategy == "none"]
+    d = d[d.strategy == strategy]
     d = pd.concat([zero, d]).sort_values("fraction")
-    return d.fraction * 100, d[colonne]
+    return d.fraction * 100, d[column]
 
-def erreur_courbe(donnees, maladie, reseau, strategie):
-    """Erreur standard de la moyenne (en %) de la courbe, dans le même ordre que courbe()."""
-    _, e = courbe(donnees, maladie, reseau, strategie, "erreur_part")
+# Standard error of the mean (in %) of the curve, in the same order as curve()
+def curve_error(data, disease, network, strategy):
+   
+    # We go through curve() to get the errors sorted like the points
+    # (increasing fraction, no-vaccine point first): the error bars
+    # therefore fall on the right points.
+    _, e = curve(data, disease, network, strategy, "share_error")
     return e * 100
 
 def main():
     try:
-        donnees = pd.read_csv(ENTREE)
+        data = pd.read_csv(INPUT)
     except FileNotFoundError:
-        sys.exit("Erreur : %s introuvable. Lancer d'abord run_experiments.py"
-                 % ENTREE)
+        sys.exit("Error: %s not found. Run run_experiments.py first"
+                 % INPUT)
 
-    # Figure 1 : part finale d'infectés
+    # Figure "fig_strategies.png": final share of infected
+    # Same scales on the 6 subplots (sharex, sharey): we can directly compare
+    # diseases and networks.
     fig, axes = plt.subplots(3, 2, figsize=(9, 10), sharex=True, sharey=True)
-    for i, maladie in enumerate(MALADIES):
-        for j, reseau in enumerate(RESEAUX):
+    for i, disease in enumerate(DISEASES):
+        for j, network in enumerate(NETWORKS):
             ax = axes[i][j]
-            for strategie in COULEURS:
-                x, y = courbe(donnees, maladie, reseau, strategie,
-                              "part_moyenne")
-                ax.plot(x, y * 100, marker="o", ms=3, label=NOMS[strategie],
-                        color=COULEURS[strategie])
-            ax.set_title("Maladie %s - réseau %s" % (maladie, reseau),
+            for strategy in COLORS:
+                x, y = curve(data, disease, network, strategy,
+                              "part_mean")
+                ax.plot(x, y * 100, marker="o", ms=3, label=NAMES[strategy],
+                        color=COLORS[strategy])
+            ax.set_title("Disease %s - %s network" % (disease, network),
                          fontsize=10)
             ax.grid(alpha=0.3)
             if j == 0:
-                ax.set_ylabel("Élèves infectés (%)")
+                ax.set_ylabel("Infected students (%)")
             if i == 2:
-                ax.set_xlabel("Élèves vaccinés (%)")
+                ax.set_xlabel("Vaccinated students (%)")
     axes[0][0].legend()
     fig.tight_layout()
     fig.savefig("results/fig_strategies.png", dpi=150)
 
-    # Figure 2 : différence temporel - cumulé
+    # Figure "fig_difference.png": difference temporal - cumulative
+    # Hypothesis: the cumulative network overestimates transmission, because it ignores the order of contacts.
+    # The figure shows the sign and size of the gap, with its 95% confidence interval
     fig, axes = plt.subplots(1, 3, figsize=(12, 4), sharey=True)
-    for i, maladie in enumerate(MALADIES):
+    for i, disease in enumerate(DISEASES):
         ax = axes[i]
-        for strategie in COULEURS:
-            x, y_cum = courbe(donnees, maladie, "cumule", strategie,
-                              "part_moyenne")
-            x, y_tem = courbe(donnees, maladie, "temporel", strategie,
-                              "part_moyenne")
-                        # Erreur de la différence : racine de la somme des carrés des deux erreurs.
-            # Intervalle à 95 % : plus ou moins 1.96 fois cette erreur.
-            e_cum = erreur_courbe(donnees, maladie, "cumule", strategie)
-            e_tem = erreur_courbe(donnees, maladie, "temporel", strategie)
-            erreur = 1.96 * (e_cum.values ** 2 + e_tem.values ** 2) ** 0.5
-            ax.errorbar(x, (y_tem.values - y_cum.values) * 100, yerr=erreur,
+        for strategy in COLORS:
+            x, y_cum = curve(data, disease, "cumulative", strategy,
+                              "part_mean")
+            x, y_tem = curve(data, disease, "temporal", strategy,
+                              "part_mean")
+            # Error of the temporal - cumulative difference: square root of the sum of the squares of the two errors.
+            # 95% interval: plus or minus 1.96 times this error (normal approximation, 1000 repetitions per point)
+            e_cum = curve_error(data, disease, "cumulative", strategy)
+            e_tem = curve_error(data, disease, "temporal", strategy)
+            error = 1.96 * (e_cum.values ** 2 + e_tem.values ** 2) ** 0.5
+            ax.errorbar(x, (y_tem.values - y_cum.values) * 100, yerr=error,
                         marker="o", ms=3, capsize=2, linewidth=1,
-                        label=NOMS[strategie], color=COULEURS[strategie])
+                        label=NAMES[strategy], color=COLORS[strategy])
+        # Horizontal line at y = 0: above, the temporal network gives more infected than
+        # the cumulative one, below, fewer. If the error bar of a point crosses this line,
+        # the difference is not distinguishable from 0.    
         ax.axhline(0, color="black", lw=0.8)
-        ax.set_title("Maladie %s" % maladie, fontsize=10)
-        ax.set_xlabel("Élèves vaccinés (%)")
+        ax.set_title("Disease %s" % disease, fontsize=10)
+        ax.set_xlabel("Vaccinated students (%)")
         ax.grid(alpha=0.3)
-    axes[0].set_ylabel("Temporel - cumulé (points de %)")
+    axes[0].set_ylabel("Temporal - cumulative (percentage points)")
     axes[0].legend()
     fig.tight_layout()
     fig.savefig("results/fig_difference.png", dpi=150)
 
-    # Figure 3 : part des simulations où l'épidémie démarre (maladie moyenne)
+    # Figure "fig_epidemics.png": share of simulations where the epidemic starts (at least 5% of students)
+    # We only show the medium disease (R0 ~ 1.51), the reference disease,
+    # to avoid clutter; the other two give curves of the same shape
     fig, axes = plt.subplots(1, 2, figsize=(9, 4), sharey=True)
-    for j, reseau in enumerate(RESEAUX):
+    for j, network in enumerate(NETWORKS):
         ax = axes[j]
-        for strategie in COULEURS:
-            x, y = courbe(donnees, "moyenne", reseau, strategie, "n_epidemies")
-            _, n = courbe(donnees, "moyenne", reseau, strategie, "repetitions")
-            ax.plot(x, y / n * 100, marker="o", ms=3, label=NOMS[strategie],
-                    color=COULEURS[strategie])
-        ax.set_title("Réseau %s (maladie moyenne)" % reseau, fontsize=10)
-        ax.set_xlabel("Élèves vaccinés (%)")
+        for strategy in COLORS:
+            x, y = curve(data, "medium", network, strategy, "n_epidemics")
+            _, n = curve(data, "medium", network, strategy, "repetitions")
+            ax.plot(x, y / n * 100, marker="o", ms=3, label=NAMES[strategy],
+                    color=COLORS[strategy])
+        ax.set_title("%s network (medium disease)" % network, fontsize=10)
+        ax.set_xlabel("Vaccinated students (%)")
         ax.grid(alpha=0.3)
-    axes[0].set_ylabel("Simulations avec épidémie (%)")
+    axes[0].set_ylabel("Simulations with epidemic (%)")
     axes[0].legend()
     fig.tight_layout()
-    fig.savefig("results/fig_epidemies.png", dpi=150)
-    print("Figures ecrites dans results/")
+    fig.savefig("results/fig_epidemics.png", dpi=150)
+    print("Figures written to results/")
 
 
 if __name__ == "__main__":

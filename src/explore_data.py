@@ -1,11 +1,15 @@
-# Lecture des données importées de Sociopattern
+"""Reading data imported from Sociopattern, http://www.sociopatterns.org/datasets/high-school-contact-and-friendship-networks/
+title: "High school contact and friendship networks"
+content: Contacts between high school students in Marseille, France in 2013
+first set "data/HighSchool2013_proximity_net.csv.gz": contacts of students from 9 classes, measured over 5 days in December 2013
+second set "data/metadata_2013.txt": information about the students
+"""
 
 import numpy as np
 import pandas as pd
 
-
-# Lecture du fichier contenant les contact entre élèves
-# une ligne = un contact de 20 secondes, en colonne : t= moment du contact(sec), i et j les deux élèves en contact
+# Read the file containing contacts between students
+# one row = a 20-second contact, columns: t = time of contact (sec), i and j the two students in contact
 contacts = pd.read_csv(
     "data/HighSchool2013_proximity_net.csv.gz",
     sep=" ",
@@ -13,8 +17,7 @@ contacts = pd.read_csv(
     names=["t", "i", "j", "class_i", "class_j"]
 )
 
-
-# Lecture du fichier contenant les infos(identifiant, classe, sexe de chaque élève) sur les élèves
+# Read the file containing information (identifier, class, sex of each student) about the students
 infos = pd.read_csv(
     "data/metadata_2013.txt",
     sep="\t",
@@ -22,41 +25,34 @@ infos = pd.read_csv(
     names=["id", "class", "sex"]
 )
 
-# Nombre d'élèves qui ont des contacts
-eleves = pd.unique(contacts[["i", "j"]].values.ravel())
+# Number of students who have contacts
+students = pd.unique(contacts[["i", "j"]].values.ravel())
 
-print("Nombre d'élèves présents dans les contacts :", len(eleves))
-print("Nombre d'élèves dans les métadonnées :", len(infos))
+# Recording start and end dates
+start = pd.to_datetime(contacts["t"].min(), unit="s", utc=True)
+start = start.tz_convert("Europe/Paris")
+end = pd.to_datetime(contacts["t"].max(), unit="s", utc=True)
+end = end.tz_convert("Europe/Paris")
 
-# Date début et fin enregistrement
-debut = pd.to_datetime(contacts["t"].min(), unit="s", utc=True)
-debut = debut.tz_convert("Europe/Paris")
+# Compute total duration in hours
+duration = (contacts["t"].max() - contacts["t"].min()) / 3600
 
-fin = pd.to_datetime(contacts["t"].max(), unit="s", utc=True)
-fin = fin.tz_convert("Europe/Paris")
-
-print("Début de l'enregistrement :", debut)
-print("Fin de l'enregistrement :", fin)
-
-# Calcul de la durée totale en heure
-duree = (contacts["t"].max() - contacts["t"].min()) / 3600
-print("Durée totale en heures :", duree)
-
-# Informations sur les contacts
-print("Nombre total de contacts :", len(contacts))
-print("Nombre d'instants différents :", contacts["t"].nunique())
-
-
-# Nombre de paires différentes d'élèves en contact, plus petit identifiant en premier
+# Number of distinct pairs of students in contact, smallest identifier first
 a = np.minimum(contacts["i"], contacts["j"])
 b = np.maximum(contacts["i"], contacts["j"])
 
-# On garde uniquement les paires différentes
-paires = pd.DataFrame({"eleve1": a,"eleve2": b})
-paires = paires.drop_duplicates()
-print("Nombre de paires différentes d'élèves en contact :", len(paires))
+# Keep only distinct pairs
+pairs = pd.DataFrame({"student1": a, "student2": b})
+pairs = pairs.drop_duplicates()
 
-# Nombre d'élèves dans chaque classe
-print("Nombre d'élèves par classe :")
+# Display
+print("Number of students present in contacts:", len(students))
+print("Number of students in metadata:", len(infos))
+print("Recording start:", start)
+print("Recording end:", end)
+print("Total duration in hours:", duration)
+print("Total number of contacts:", len(contacts))
+print("Number of distinct timestamps:", contacts["t"].nunique())
+print("Number of distinct pairs of students in contact:", len(pairs))
+print("Number of students per class:")
 print(infos["class"].value_counts())
-
