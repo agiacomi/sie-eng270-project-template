@@ -2,86 +2,135 @@
 
 ## Project Description
 
-The program simulates an SIR epidemic (susceptible, infected, recovered) on the real contact network of 327 students of a high school (SocioPatterns High School 2013 dataset) and compares three vaccination strategies applied before the epidemic starts:
-- random: students are chosen at random
-- hubs: the students with the most distinct contacts are vaccinated first
-- acquaintances: a random student is picked and one of their contacts is vaccinated
+The program simulates an SIR epidemic (susceptible, infected, recovered) on the real contact network of 327 students of a high school (SocioPatterns "High school contact and friendship networks" dataset) and compares three vaccination strategies applied before the epidemic starts:
+ 
+- **random**: students are chosen at random;
+- **hubs**: the students with the most distinct contacts are vaccinated first;
+- **acquaintances**: a random student is picked and one of their contacts is vaccinated.
+ 
+Each strategy is tested on two representations of the same contacts: the **cumulative network** (one link per pair of students, weighted by the number of contacts) and the **temporal network** (the 188,508 contacts of 20 s replayed in time order). For each case the program computes the share of infected students, the epidemic peak (maximum number of simultaneously infected students) and the share of simulations that become an epidemic (at least 5% of students infected), with the mean and the standard error over many simulations. Three diseases of increasing contagiousness are studied (R0 ≈ 1.36, 1.51 and 1.82).
+ 
+The three diseases (`low`, `medium`, `high`) differ only by the transmission probability `beta` per 20-second contact (0.0019, 0.0023 and 0.0030), chosen to give R0 ≈ 1.36, 1.51 and 1.82. The infection lasts 4 days on average for all three. See `docs/validation.md` (Test 6) for the calibration.
+ 
+The simulation engine is written in **C** (`src/sir.c`). **Python** prepares the data, runs the experiments and draws the figures.
+ 
+Files in `src/`:
+ 
+| File | Role |
+|---|---|
+| `explore_data.py` | descriptive statistics of the data (printed on screen) |
+| `prepare_data.py` | converts the raw data into files read by the C program |
+| `sir.c` | SIR simulation (cumulative or temporal network, vaccination, R0 measurement) |
+| `run_experiments.py` | runs all simulations (3 diseases × 2 networks × strategies × fractions) |
+| `run_tables.py` | numbers of tables 1 and 3 of the report (R0, networks without vaccination) |
+| `plot_experiments.py` | figures of the results, from `results/experiments.csv` |
+| `plot_sir.py` | illustration of one simulation (optional) |
 
-Each strategy is tested on two representations of the same contacts: the cumulative network (one link per pair of students, weighted by the number of contacts) and the temporal network (the 188,508 contacts of 20 s replayed in time order). For each case the program computes the share of infected students, the epidemic peak (maximum number of simultaneously infected students) and the share of simulations that become an epidemic (at least 5% of students infected), with the mean and the standard error over many simulations. Three diseases of increasing contagiousness are studied (R0 ≈ 1.36, 1.51 and 1.82).
-The simulation engine is written in C (src/sir.c). Python prepares the data, runs the experiments and draws the figures.
-
-Files in src/:
-
-explore_data.py :	descriptive statistics of the data (printed on screen)
-prepare_data.py :	converts the raw data into files read by the C program
-sir.c           :	SIR simulation (cumulative or temporal network, vaccination, R0 measurement)
-run_experiments.py :	runs all simulations (3 diseases × 2 networks × strategies × fractions)
-plot_experiments.py :	figures of the results, from results/experiments.csv
-plot_sir.py :	illustration of one simulation (optional)
-
+ 
 ### Input files
 
-HighSchool2013_proximity_net.csv.gz: 20-second contacts between students (time, student 1, student 2, classes).
-metadata_2013.txt: identifier, class and sex of each student.
-SOURCE.txt: origin of the data.
+In `data/`:
+ 
+- `HighSchool2013_proximity_net.csv.gz`: 20-second contacts between students (time, student 1, student 2, classes).
+- `metadata_2013.txt`: identifier, class and sex of each student.
+- `SOURCE.txt`: origin of the data.
 
 ### Output files
 
-students.txt, classes.txt, temporal_contacts.txt, cumulative_contacts.txt: data prepared by prepare_data.py (read by sir.c).
-sir_cumulative.csv, sir_temporal.csv: S, I, R over time for the first simulation of the last sir run.
-summary_cumulative.csv, summary_temporal.csv: final share and peak of each simulation of the last sir run.
-experiments.csv: result of each configuration (mean, standard error, number of epidemics).
-fig_strategies.png, fig_difference.png, fig_epidemics.png: figures of the report.
-sir_cumulative.png, sir_temporal.png: illustration figures (plot_sir.py, optional).
+In `results/` (generated by the program):
+ 
+- `students.txt`, `classes.txt`, `temporal_contacts.txt`, `cumulative_contacts.txt`: data prepared by `prepare_data.py` (read by `sir.c`).
+- `sir_cumulative.csv`, `sir_temporal.csv`: S, I, R over time for the first simulation of the last `sir` run.
+- `summary_cumulative.csv`, `summary_temporal.csv`: final share and peak of each simulation of the last `sir` run.
+- `experiments.csv`: result of each configuration (mean, standard error, number of epidemics).
+- `table_r0.csv`, `table_no_vaccine.csv`: numbers of tables 1 and 3 of the report.
+- `fig_strategies.png`, `fig_difference.png`, `fig_epidemics.png`: figures of the report.
+- `sir_cumulative.png`, `sir_temporal.png`: illustration figures (`plot_sir.py`, optional).
 
 ### Report
 
-The report is in docs/report.pdf. The validation tests of the program are described in docs/validation.md.
+The report is in `docs/report.pdf`. The validation tests of the program are described in `docs/validation.md`.
 
 ## Running the program
 
 ### Dependencies
 
-Tested on Windows with:
-
-Python 3.15.2, with matplotlib 3.11.2, numpy 2.5.5 and pandas 3.1.2 (see requirements.txt);
-gcc 16.2.0 (MSYS2);
-Git 2.56.1.
-
-
+Tested on **Windows** with:
+ 
+- Python 3.15.2, with matplotlib 3.11.2, numpy 2.5.5 and pandas 3.1.2 (see `requirements.txt`);
+- gcc 16.2.0 (MSYS2);
+- Git 2.56.1.
+ 
+**TO COMPLETE after testing on Linux (SIE Linux VDI): Python and gcc versions, and confirmation that everything runs.**
+ 
+On Linux, `make` is also used.
 
 ### Build
 
 From the root of the repository:
-
+ 
+```bash
 gcc -O2 -Wall -Wextra -o bin/sir src/sir.c -lm
-
-(on Windows: -o bin/sir.exe). With make, compilation is included in the command below.
+```
+ 
+(on Windows: `-o bin/sir.exe`). With `make`, compilation is included in the command below.
 
 ### Execute
 
-Describe how the program should be executed. Ideally, it will be automated to one line of code in a terminal running Bash (e.g., `matlab -batch src/myscript`), with the outputs generated to "results/".
-
-Linux / Bash, one command (after pip install -r requirements.txt):
-
-bash
+**Linux / Bash, one command** (after `pip install -r requirements.txt`):
+ 
+```bash
 make
-
-This prepares the data, compiles sir.c, runs the full experiments (about 3 minutes on a recent PC) and draws the figures in results/. For a quick test (100 simulations per configuration, 3 vaccinated fractions): make FAST=--fast. To delete the generated files: make clean.
+```
+ 
+This prepares the data, compiles `sir.c`,computes the tables, runs the full experiments (4 minutes on my PC) and draws the figures in `results/`. For a quick test (100 simulations per configuration, 3 vaccinated fractions): `make FAST=--fast`. To delete the generated files: `make clean`.
+ 
+**Windows (PowerShell)**:
+ 
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+gcc -O2 -Wall -Wextra -o bin/sir.exe src/sir.c -lm
+python src/prepare_data.py
+python src/run_tables.py
+python src/run_experiments.py
+python src/plot_experiments.py
+```
+ 
+Quick test: `python src/run_experiments.py --fast`.
+ 
+**Using the C program alone** (after `prepare_data.py`):
+ 
+```bash
+bin/sir --beta 0.0023 --network temporal --strategy hubs --fraction 0.2 --repetitions 1000
+```
+ 
+Main options: `--beta` (transmission probability per 20-s contact), `--duration` (mean infection duration in days, default 4), `--step` (time step in hours, 1), `--seed`, `--repetitions`, `--strategy` (`none`, `random`, `hubs`, `acquaintances`), `--fraction` (0 to 0.9), `--network` (`cumulative` or `temporal`), `--r0` (measure R0 instead of simulating). The full list is at the top of `src/sir.c`.
+ 
+**Illustration figures** (optional): run `bin/sir --beta 0.0023 --network temporal` then `python src/plot_sir.py temporal` (same with `cumulative`). Run them after the experiments, because `sir` overwrites `results/sir_*.csv`.
+ 
+Simulations are reproducible: the same seed gives the same results on Windows and Linux (xorshift64* pseudo-random generator written in `sir.c`).
+ 
 
 ## Contributors
 
-List the authors of the code.
+- Alessia Giacomini (GitHub account: `agiacomi`).
 
 ## Acknowledgments
 
 ### Data sources
 
-Describe sources of data here.
+Mastrandrea R., Fournet J., Barrat A. (2015). Contact patterns in a high school: a comparison between data collected using wearable sensors, contact diaries and friendship surveys. *PLoS ONE* 10(9): e0136497. SocioPatterns data, *High School 2013*, license CC BY-NC-SA: <http://www.sociopatterns.org/datasets/high-school-contact-and-friendship-networks/>. 
 
 ### Code
 
-Describe large code contributions not mentioned in the code itself (for small blocks of code or functions, sources can be cited in the code).
+- **Pseudo-random generator**: xorshift64\* (Marsaglia, 2003; variant with multiplication by Vigna, 2016), reimplemented in `src/sir.c`.
+- **LLM assistant**: **Claude** (Anthropic), Sonnet 5.5, was used as an AI-assisted tool throughout this modelling project. Its use primarily covered the following aspects:
+  - **Literature research**: exploring and investigating topics related to epidemic modelling.
+  - **Code development and maintenance**: assistance with writing and improving code, debugging, optimisation suggestions, and the overall project structure.
+  - **Mathematical modelling**: suggesting parameter values and mathematical formulations, for example target values for the basic reproduction number (R0) and discretisation schemes. Most of the choices made in this regard are explained and documented in the project's documentation files.
+  - **Build automation and configuration**: assistance with writing, correcting, and improving the `Makefile`.
+  - **Translation**: translating project files and reports into English.
 
-- taken from other programs
-- generated by LLMs (including documentation) - specify which LLM
+  All AI-generated suggestions and proposals were reviewed, evaluated, and adapted as appropriate to meet the project's requirements.

@@ -5,7 +5,7 @@ PYTHON ?= python3
 CC ?= gcc
 FAST ?=
 
-all: data build experiments figures
+all: data build tables experiments figures
 
 data:
 	$(PYTHON) src/prepare_data.py
@@ -13,6 +13,10 @@ data:
 build:
 	mkdir -p bin
 	$(CC) -O2 -Wall -Wextra -o bin/sir src/sir.c -lm
+
+# Tables 1 and 3 of the report (R0, networks without vaccination)
+tables: data build
+	$(PYTHON) src/run_tables.py $(FAST)
 
 experiments: data build
 	$(PYTHON) src/run_experiments.py $(FAST)
@@ -23,4 +27,4 @@ figures: experiments
 clean:
 	rm -f bin/sir bin/sir.exe results/*.csv results/*.png results/*.txt
 
-.PHONY: all data build experiments figures clean
+.PHONY: all data build tables experiments figures clean

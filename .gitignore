@@ -1,7 +1,12 @@
+# Generated files (recreated by make)
 bin/*
-!bin/.gitkeep  #fichier gardées
+!bin/.gitkeep
 results/*
-!results/.gitkeep #fichier gardées
+!results/.gitkeep
+
+# Python
+.venv/
 __pycache__/
-*.exe
-*.o
+
+# Editor lock files
+~$*

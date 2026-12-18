@@ -16,9 +16,9 @@ import subprocess
 import sys
 import time
 
-# The three diseases: same infection duration (4 days), different beta
+# The three diseases: same infection duration (4 days, is a choice), different beta
 # Calibration of beta from R0 (testing several beta values to get the desired R0)
-# R0 value obtained by running: .\bin\sir.exe --beta X --r0 2000 (see docs/validation.md, Test 6)
+# were obtained by trial with AI assistance (see docs/validation.md, Test 6)
 DISEASES = {
     "low": 0.0019,      # R0 ~ 1.36
     "medium": 0.0023,   # R0 ~ 1.51 (reference disease)
@@ -49,6 +49,7 @@ def find_program():
 
 # Runs bin/sir once and returns (average share, average peak, number of epidemics,
 # number of simulations, average share if epidemic, standard error)
+# Parses the C program output with regular expressions, written with AI assistance
 def run_one(program, beta, network, strategy, fraction, repetitions, seed):
     command = [program, "--beta", str(beta), "--network", network,
                 "--strategy", strategy, "--fraction", str(fraction),

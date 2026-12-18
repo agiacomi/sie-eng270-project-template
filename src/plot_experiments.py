@@ -85,6 +85,7 @@ def main():
                               "part_mean")
             # Error of the temporal - cumulative difference: square root of the sum of the squares of the two errors.
             # 95% interval: plus or minus 1.96 times this error (normal approximation, 1000 repetitions per point)
+            # Standard statistique written with AI assistance
             e_cum = curve_error(data, disease, "cumulative", strategy)
             e_tem = curve_error(data, disease, "temporal", strategy)
             error = 1.96 * (e_cum.values ** 2 + e_tem.values ** 2) ** 0.5

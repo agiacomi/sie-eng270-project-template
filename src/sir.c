@@ -39,7 +39,7 @@
 #define TEMPORAL 1
 
 /* A simulation counts as an "epidemic" if at least this share of students was infected */
-#define EPIDEMIC_THRESHOLD 0.05 /* 5% is a choice, out of 327 that represents 16 students */
+#define EPIDEMIC_THRESHOLD 0.05 /* 5% is a choice, out of 327 that represents 16 students, Suggested by AI */
 
 /* Vaccination strategies */
 #define NONE 0
@@ -48,8 +48,8 @@
 #define ACQUAINTANCES 3
 
 /* Random numbers
-To get the same results under Windows and Linux,
-we used: xorshift64* generator (Marsaglia 2003; Vigna 2016), instead of rand(), reimplemented with the help of Claude (Anthropic)
+ Used: xorshift64* generator (Marsaglia 2003; Vigna 2016), instead of rand() suggested by AI 
+ so that Windows and Linux give the same results
  */
 unsigned long long random_state = 88172645463325252ULL;
 
@@ -149,7 +149,7 @@ void read_temporal_contacts(const char *folder, int n, long *time, int *student1
     fclose(f);
 }
 
-/* Neighbors and vaccination */
+/* Neighbors and vaccination. Part implemented with AI assistance */
 
 /* For each student, builds the list of neighbors: students with whom there is at least one link
  neighbor: list of all neighbors of all students in sequence
@@ -271,7 +271,7 @@ void simulate(int n_students, int n_cumulative_contacts, int *student1, int *stu
      "next" is the next contact to process and "lap" the number of weeks already elapsed */
     double start_s = 0.0;
     int next = 0;
-    long lap = 0;
+    long lap = 0; /*Suggested by AI*/
     if (network == TEMPORAL) {
         start_s = random_double() * period_s;
         while (next < n_temporal_contacts && contact_times[next] < start_s) {
@@ -381,7 +381,7 @@ void simulate(int n_students, int n_cumulative_contacts, int *student1, int *stu
     *final_share = (double)(n_students - n_susceptible - n_vaccinated) / n_students;
 }
 
-/* Function to measure R0
+/* Function to measure R0, 
  R0 = average number of students directly infected by a single infected placed in a fully susceptible population, during its entire infection duration
  We repeat with a patient zero picked at random */
 double measure_r0(int n_trials, int n_students, int n_cumulative_contacts, int *student1,
@@ -536,7 +536,8 @@ int main(int argc, char *argv[]) {
     /* 5. Model probabilities
      A link that had n contacts during the total duration T receives on average n * step / T contacts per step
      Each transmits with probability beta, so: p = 1 - (1 - beta)^(n * step / T)
-     An infected recovers with probability q = 1 - exp(-step / duration) */
+     An infected recovers with probability q = 1 - exp(-step / duration) 
+     Formula suggested by AI*/
     for (int k = 0; k < n_cumulative_contacts; k++) {
         contact_probability[k] = 1.0 - pow(1.0 - beta, cumulative_number_of_contacts[k] * step_h / total_duration_h);
     }
