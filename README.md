@@ -61,10 +61,8 @@ Tested on **Windows** with:
 - gcc 16.2.0 (MSYS2);
 - Git 2.56.1.
  
-**TO COMPLETE after testing on Linux (SIE Linux VDI): Python and gcc versions, and confirmation that everything runs.**
+Also tested on **Linux** (SIE Linux VDI) with Python 3.12.3, gcc 13.3.0 and GNU Make 4.3: `make` runs all steps.
  
-On Linux, `make` is also used.
-
 ### Build
 
 From the root of the repository:
