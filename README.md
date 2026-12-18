@@ -129,6 +129,6 @@ Mastrandrea R., Fournet J., Barrat A. (2015). Contact patterns in a high school:
   - **Code development and maintenance**: assistance with writing and improving code, debugging, optimisation suggestions, and the overall project structure.
   - **Mathematical modelling**: suggesting parameter values and mathematical formulations, for example target values for the basic reproduction number (R0) and discretisation schemes. Most of the choices made in this regard are explained and documented in the project's documentation files.
   - **Build automation and configuration**: assistance with writing, correcting, and improving the `Makefile`.
-  - **Translation**: translating project files and reports into English.
-
+  - **Translation, Correction and Structure**: translating project files and reports into English and help on the report and ReadME form.
+    
   All AI-generated suggestions and proposals were reviewed, evaluated, and adapted as appropriate to meet the project's requirements.
